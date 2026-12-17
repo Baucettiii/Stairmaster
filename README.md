@@ -1,9 +1,11 @@
 # Stairmaster
 
-Generatore di labirinti isometrici in un file solo. Si scarica
-[`stairmaster.html`](stairmaster.html), si apre con un doppio clic e funziona:
-niente installazione, niente server, niente connessione. Tutto il programma sta
-dentro quel file.
+**[Apri Stairmaster](https://baucettiii.github.io/Stairmaster/)**
+
+Generatore di labirinti isometrici in un file solo. Si può usare dal link qui
+sopra oppure scaricare [`stairmaster.html`](stairmaster.html) e aprirlo con un
+doppio clic: niente installazione, niente server, niente connessione. Tutto il
+programma sta dentro quel file, e scaricato funziona anche senza rete.
 
 Il labirinto nasce su più livelli collegati da scale, disegnato in proiezione
 isometrica. Serve a produrre immagini da stampare, da risolvere a mano o da dare
