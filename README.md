@@ -2,7 +2,7 @@
 
 **[Apri Stairmaster](https://baucettiii.github.io/Stairmaster/)**
 
-Generatore di labirinti isometrici in un file solo. Si può usare dal link qui
+Generatore di labirinti isometrici. Si può usare dal link qui
 sopra oppure scaricare [`stairmaster.html`](stairmaster.html) e aprirlo con un
 doppio clic: niente installazione, niente server, niente connessione. Tutto il
 programma sta dentro quel file, e scaricato funziona anche senza rete.
