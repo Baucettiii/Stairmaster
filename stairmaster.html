@@ -1,0 +1,2640 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Stairmaster — labirinti isometrici</title>
+<style>
+  :root{
+    --bg:#1a1c1f; --panel:#232629; --line:#33373b;
+    --txt:#dfe2e5; --dim:#8b9197; --acc:#7fb069;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;overflow:hidden;
+    font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;
+    background:var(--bg);color:var(--txt)}
+  #app{display:flex;height:100%}
+  #side{width:520px;flex:none;background:var(--panel);
+    border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  #head{padding:5px 9px;border-bottom:1px solid var(--line);flex:none}
+  #head h1{margin:0;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--acc)}
+  /* Tutto deve stare in una schermata: ogni comando e' una riga sola, con
+     etichetta a sinistra, comando al centro e valore a destra. */
+  #ctrl{flex:1;min-height:0;overflow-y:auto;padding:4px 9px 8px;
+    display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;align-content:start}
+  .full{grid-column:1/-1}
+  /* le celle della griglia hanno min-width automatico: un testo lungo che non
+     va a capo le fa crescere e il pannello si allarga fino alla barra di
+     scorrimento. Con min-width zero il testo si taglia invece di spingere. */
+  .r,.r>*,.ck,.ck>*{min-width:0}
+  #ptInfo{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mira{background:var(--acc);color:#fff;border-color:var(--acc)}
+  #stage.punta,#stage.punta *{cursor:crosshair}
+  /* apre sempre una riga nuova: cosi' due comandi correlati restano appaiati
+     qualunque cosa li preceda, senza dover contare le celle a mano */
+  .pl{grid-column:1}
+  h2{grid-column:1/-1;margin:5px 0 1px;padding-bottom:1px;font-size:8px;font-weight:700;
+    letter-spacing:.14em;text-transform:uppercase;color:var(--acc);
+    border-bottom:1px solid var(--line)}
+  h2:first-of-type{margin-top:0}
+  .r{display:grid;grid-template-columns:86px 1fr 30px 13px;align-items:center;gap:4px;min-height:19px}
+  .r.wide{grid-template-columns:86px 1fr}
+  .r>label{margin:0;font-size:9px;color:var(--dim);text-transform:uppercase;
+    letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .r>.val,.r>.num{font-size:9px;color:var(--acc);text-align:right;white-space:nowrap;font-weight:400}
+  .arr{display:grid;grid-template-rows:1fr 1fr;gap:1px;width:13px}
+  .arr button{padding:0;margin:0;height:8px;line-height:6px;font-size:6px;
+    border-radius:2px;background:#2c3033;color:var(--dim)}
+  .arr button:hover{background:var(--acc);color:#12140f;border-color:var(--acc)}
+  input[type=range]{width:100%;height:3px;margin:0;-webkit-appearance:none;
+    background:var(--line);border-radius:2px;outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;
+    width:11px;height:11px;border-radius:50%;background:var(--acc);cursor:pointer}
+  input[type=color]{width:100%;height:17px;padding:0 1px;background:#1a1c1f;border:1px solid var(--line);border-radius:3px;cursor:pointer}
+  input[type=number],select{width:100%;background:#1a1c1f;color:var(--txt);
+    border:1px solid var(--line);border-radius:3px;padding:1px 4px;font:inherit;font-size:10px;height:19px}
+  .ck{display:flex;align-items:center;gap:5px;min-height:19px;font-size:9px;color:var(--dim);
+    text-transform:uppercase;letter-spacing:.04em;margin:0;cursor:pointer}
+  .ck input{accent-color:var(--acc);flex:none;width:12px;height:12px;margin:0}
+  .ck span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #foot{flex:none;padding:6px 9px;border-top:1px solid var(--line);
+    display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px}
+  button{background:#2c3033;color:var(--txt);border:1px solid var(--line);
+    border-radius:3px;padding:4px;font:inherit;cursor:pointer;font-size:11px}
+  button:hover{border-color:var(--acc);color:var(--acc)}
+  button.pri{grid-column:1/-1;background:var(--acc);color:#12140f;border-color:var(--acc);font-weight:700;padding:6px}
+  button.pri:hover{filter:brightness(1.12);color:#12140f}
+  #stage{flex:1;position:relative;background:#f2f2ee;overflow:hidden;cursor:grab}
+  #stage.drag{cursor:grabbing}
+  #stage svg{position:absolute;top:0;left:0;width:100%;height:100%}
+  #hud{position:absolute;left:10px;bottom:10px;background:rgba(26,28,31,.85);
+    color:var(--dim);padding:5px 9px;border-radius:3px;font-size:11px;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="side">
+    <div id="head"><h1>Stairmaster <span id="ver" style="font-size:.62em;font-weight:400;opacity:.55"></span></h1></div>
+    <div id="ctrl">
+      <h2>Griglia e struttura</h2>
+      <div class="r pl"><label for="cols">Colonne</label><input type="range" id="cols" min="4" max="200" value="11" title="Numero di colonne del labirinto. Verso destra: piu largo, piu tile, disegno piu fitto."><span class="val" id="vC"></span></div>
+      <div class="r"><label for="rows">Righe</label><input type="range" id="rows" min="4" max="200" value="13" title="Numero di righe. Verso destra: piu profondo verso il basso dello schermo."><span class="val" id="vR"></span></div>
+      <div class="r pl"><label for="lev">Livelli</label><input type="range" id="lev" min="2" max="40" value="9" title="Quanti livelli di quota puo usare. Verso destra: dislivelli complessivi maggiori e piu scale. Con molti livelli conviene una griglia larga: per scendere di un livello serve sempre uno spostamento in orizzontale."><span class="val" id="vZ"></span></div>
+      <div class="r"><label for="desc">Discesa</label><input type="range" id="desc" min="0" max="100" value="62" title="Quanto le quote seguono la discesa verso lo spettatore. A sinistra: quote quasi casuali, aspetto caotico e possibili occlusioni. A destra: discesa regolare, meno scale ma piu ordine."><span class="val" id="vD"></span></div>
+      <div class="r pl"><label for="algo">Tortuosit&agrave;</label><input type="range" id="algo" min="0" max="100" value="55" title="Quanto i corridoi sono lunghi e tortuosi invece che pieni di bivi ravvicinati. La risposta non e' lineare: quasi tutto l'effetto sta nell'ultimo quarto, percio' il cursore e' incurvato per distribuirlo. Al massimo il labirinto e' un unico serpente."><span class="val" id="vAL"></span></div>
+      <div class="r pl"><label for="cort">Cortili</label><input type="range" id="cort" min="0" max="200" value="0" title="Quante aree aperte lasciare fuori dal labirinto. Il labirinto smette di occupare tutta la griglia: i corridoi passano, e il resto resta cortile. E' il modo per avere meno corridoi ma piu' articolati. Ogni cortile e' circondato da almeno un corridoio e non tocca mai il bordo della sagoma, quindi ingresso e uscita restano sul contorno esterno. Se la griglia si satura prima, l'HUD dice quanti ne sono entrati davvero."><span class="val" id="vCO"></span></div>
+      <div class="r"><label for="cortm">Misura cortili</label><input type="range" id="cortm" min="1" max="8" value="3" title="Lato massimo di un cortile, in celle del labirinto. Le misure vere vengono pescate a caso fin li', quindi piu' alto il cursore piu' varie sono. Un cortile di lato 1 e' un quadratino, uno di lato 4 e' una piazza."><span class="val" id="vCM"></span></div>
+      <div class="r wide"><label for="seed">Seed</label><input type="number" id="seed" value="1" title="Numero che determina il labirinto. Stesso seed e stessi parametri = stesso disegno."></div>
+      <label class="ck"><input type="checkbox" id="suolo" title="Mette un pavimento alla base del modello, sotto tutto, alla stessa quota su cui scende la scala d'uscita. Dove il labirinto e' fitto non si vede; dove c'e' un cortile si vede, e i muri intorno scendono fino a li' invece di fermarsi a mezz'aria. E' questo che fa leggere il disegno come un edificio invece che come un nastro sospeso."><span>Suolo alla base</span></label>
+      <label class="ck"><input type="checkbox" id="mono" title="Vieta alle quote di salire avvicinandosi allo spettatore. Elimina del tutto le scale schiacciate e ogni occlusione, al costo di un labirinto solo in discesa."><span>Solo scale verso camera</span></label>
+      <label class="ck"><input type="checkbox" id="grid" title="Disegna sui camminamenti una quadrettatura grigio chiaro che segue gli assi isometrici, divisa in sedici per cella. Compare anche nel PNG dei soli camminamenti: serve a far capire a un modello grafico dove si cammina."><span>Quadrettatura camminamenti</span></label>
+      <label class="ck"><input type="checkbox" id="cerca" title="Quando premi Genera, prova un seed dopo l'altro finche' non ne trova uno in cui nessun corridoio resta nascosto dietro un blocco piu' vicino e piu' alto. Si ferma appena la soluzione e' libera, poi spende ancora qualche prova per ridurre i vicoli nascosti. Se in quaranta tentativi non trova una soluzione libera lo dice e suggerisce di che quota scendere: a quel punto il seed non c'entra, e' l'altezza del livello rispetto alla camera. Non tocca i seed scritti a mano."><span>Cerca seed senza corridoi nascosti</span></label>
+      <label class="ck"><input type="checkbox" id="mnasc" title="Colora sullo schermo i corridoi coperti da altro. Serve solo a vedere dove sono: non finisce nei PNG."><span>Segna i corridoi nascosti</span></label>
+      <label class="ck"><input type="checkbox" id="tail" checked title="Aggiunge fuori dal labirinto una scalinata dritta che fa scendere l’uscita fino al piano d’appoggio, assottigliando il bordo fino a zero."><span>Scala d'uscita a terra</span></label>
+      <h2>Ingresso, uscita, tappa</h2>
+      <div class="r wide"><label>Punti</label><span style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:3px">
+        <button id="ptS" style="padding:2px;font-size:10px" title="Poi clicca una cella del labirinto: quella diventa la partenza. Ripremendo il bottone si annulla.">Partenza</button>
+        <button id="ptE" style="padding:2px;font-size:10px" title="Poi clicca una cella: quella diventa l'arrivo. Se sta sul bordo la coda di scale esce di li'; se sta dentro, l'arrivo resta un capo del percorso senza varco e senza coda.">Arrivo</button>
+        <button id="ptW" style="padding:2px;font-size:10px" title="Poi clicca una cella: si aggiunge una sosta obbligata. Massimo tre.">Tappa</button></span></div>
+      <div class="r wide"><label></label><span style="display:grid;grid-template-columns:1fr 1fr;gap:3px">
+        <button id="ptClr" style="padding:2px;font-size:10px" title="Toglie tutte le tappe, lasciando partenza e arrivo dove sono.">Azzera tappe</button>
+        <button id="ptAuto" style="padding:2px;font-size:10px" title="Riporta partenza e arrivo ai cursori qui sotto, che li fanno girare lungo tutto il contorno della sagoma.">Auto in/out</button></span></div>
+      <div class="r wide" style="min-height:14px"><label></label><span class="val" id="ptInfo" style="text-align:left;font-size:9px"></span></div>
+      <div class="r pl"><label for="ein">Ingresso</label><input type="range" id="ein" min="0" max="100" value="50" title="Usato solo quando la partenza non e' piazzata a mano. Fa girare il punto lungo tutto il contorno della sagoma, cella per cella; a meta' corsa cade sul lato lontano, come prima."><span class="val" id="vEI"></span></div>
+      <div class="r"><label for="eout">Uscita</label><input type="range" id="eout" min="0" max="100" value="50" title="Usato solo quando l'arrivo non e' piazzato a mano. Gira lungo tutto il contorno; a meta' corsa cade sul lato vicino, come prima. Da li' parte la coda di scale."><span class="val" id="vEO"></span></div>
+      <div class="r wide"><label for="wpmode">Modo tappe</label><select id="wpmode" title="Vale per tutte le tappe piazzate. Sul percorso: il labirinto viene costruito perche' il percorso corretto le tocchi nell'ordine in cui le hai messe. In un ramo: ogni tappa resta in un vicolo e la soluzione ci entra e torna indietro dalla stessa strada."><option value="path" selected>Sul percorso</option><option value="branch">In un ramo</option></select></div>
+      <h2>Piazzole</h2>
+      <div class="r"><label for="pzn">Quante</label><input type="range" id="pzn" min="0" max="20" value="0" title="Quante stanze aperte provare a ricavare. Sono gruppi di celle senza muri interni e tutti alla stessa quota. Restano vicoli ciechi con un solo ingresso, quindi la soluzione resta unica."><span class="val" id="vPZ"></span></div>
+      <div class="r wide"><label for="pzs">Misura</label><select id="pzs" title="Celle di ogni piazzola. Quelle da sei sono piu' rare, perche' devono trovare piu' spazio libero."><option value="4" selected>4 celle 2x2</option><option value="6">6 celle 2x3</option></select></div>
+      <label class="ck"><input type="checkbox" id="pzp" checked title="Permette alle piazzole di stare anche lungo il percorso corretto. In quel caso la stanza si puo' attraversare da due lati, quindi dentro di essa la soluzione non e' piu' unica: la riga rossa la copre tutta per dirlo chiaramente."><span>Anche sul percorso</span></label>
+      <h2>Sagoma</h2>
+      <div class="r wide"><label>Immagine</label><span style="display:grid;grid-template-columns:1fr 1fr;gap:4px"><button id="mload" style="padding:2px;font-size:10px" title="Carica un'immagine usata come pianta del labirinto. Le zone scure diventano celle, le chiare restano vuote. Viene ricampionata alle dimensioni della griglia.">Carica</button><button id="mclear" style="padding:2px;font-size:10px" title="Torna alla griglia rettangolare piena.">Rimuovi</button></span></div>
+      <div class="r"><label for="rot">Rotazione</label><input type="range" id="rot" min="0" max="359" value="0" title="Ruota l'immagine della sagoma prima di campionarla. Utile per orientare una silhouette rispetto alla griglia senza rifare il file."><span class="val" id="vRot"></span></div>
+      <label class="ck"><input type="checkbox" id="upr" title="Raddrizza la sagoma annullando la rotazione di 45 gradi della griglia. Resta lo schiacciamento verticale della proiezione. Usa circa metà delle celle, quindi serve una griglia più fitta."><span>Sagoma dritta</span></label>
+      <div class="r wide" style="display:none" id="mprevrow"><label>Anteprima</label><canvas id="mprev" style="width:60px;border:1px solid var(--line);border-radius:3px;background:#1a1c1f;image-rendering:pixelated"></canvas></div>
+      <input type="file" id="mfile" accept="image/*" style="display:none">
+      <h2>Camera e blocchi</h2>
+      <div class="r pl"><label for="tilt">Camera</label><input type="range" id="tilt" min="20" max="90" value="48" title="Altezza del punto di vista. A sinistra: vista radente, quasi isometrica. A destra: vista dall'alto, il labirinto si allunga in verticale e le scale in salita diventano piu leggibili."><span class="val" id="vI"></span></div>
+      <div class="r"><label for="zstep">Alt. livello</label><input type="range" id="zstep" min="0" max="48" value="22" title="Altezza di un livello in pixel. A destra: dislivelli piu marcati, ma se si avvicina al valore dell'inclinazione le scale in salita si schiacciano."><span class="val" id="vS"></span></div>
+      <div class="r wide"><label>Isometrico</label><span style="display:grid;grid-template-columns:1fr 1fr;gap:4px"><button id="iso1" style="padding:2px;font-size:10px" title="Camera a 35 gradi: isometria vera, gli assi del terreno cadono a 30 gradi sullo schermo e i tre assi sono scorciati allo stesso modo.">Vero 35&deg;</button><button id="iso2" style="padding:2px;font-size:10px" title="Camera a 30 gradi: la dimetria 2:1 dei videogiochi e del pixel art, assi del terreno a 26,57 gradi. Ogni cella scende di un pixel ogni due.">2:1 30&deg;</button></span></div>
+      <div class="r pl"><label for="skirt">Bordo vicino</label><input type="range" id="skirt" min="0" max="20" value="2" title="Quanto scendono i muri dove non c’e nulla sotto. A destra: blocchi piu spessi e pesanti."><span class="val" id="vK"></span></div>
+      <div class="r"><label for="skirt2">Bordo lontano</label><input type="range" id="skirt2" min="0" max="20" value="2" title="Quanto scendono i muri sul lato lontano dalla camera. Uguale al bordo vicino da' blocchi di spessore costante; piu' basso fa sembrare il labirinto appoggiato su un piano inclinato."><span class="val" id="vK2"></span></div>
+      <div class="r wide pl"><label for="ripara">Nascosti</label><select id="ripara" title="Cosa fare dei corridoi che restano nascosti dietro un blocco piu' vicino e piu' alto. Lascia: nessuna correzione. Scopri la soluzione: misura quali celle del percorso sono coperte, abbassa di un livello il blocco che le copre e ricontrolla, finche' la strada buona e' tutta in vista; tocca pochissime celle e il resto del terreno resta frastagliato com'e'. Scopri tutto: la stessa cosa su ogni corridoio, vicoli ciechi compresi, piu' lenta e muove piu' terreno."><option value="no">Lascia</option><option value="sol" selected>Scopri la soluzione</option><option value="tutto">Scopri tutto</option></select></div>
+      <div class="r"><label for="dmax">Disliv. max</label><input type="range" id="dmax" min="0" max="6" value="0" title="Tetto al dislivello fra due corridoi vicini sullo schermo, in livelli. A zero nessun tetto. A 1 nessun corridoio puo\' stare piu\' di un livello sopra il suo vicino, e allora nessun blocco riesce a nascondere quello dietro: e\' la versione brutale di Nascosti, istantanea ma spiana tutto il terreno. Di solito non serve: la riparazione mirata ottiene lo stesso sul percorso senza toccare il resto."><span class="val" id="vDM"></span></div>
+      <div class="r wide pl"><label>Abbassa</label><span style="display:grid;grid-template-columns:1fr auto;gap:4px"><button id="abbB" style="padding:2px;font-size:10px" title="Per le coperture che la riparazione automatica non vede. Premi qui e poi clicca sul blocco che copre il corridoio: quel blocco scende di un livello, e il passo verso i corridoi a cui e' collegato resta di un livello solo, quindi resta camminabile. Cliccandoci sopra di nuovo scende ancora. Vale sul volume, non sul pavimento: puoi cliccare anche sul muro del blocco.">Blocco che copre</button><button id="abbC" style="padding:2px;font-size:10px" title="Toglie tutti gli abbassamenti chiesti a mano.">Azzera</button></span></div>
+      <div class="r"><label for="maxrun">Scale lunghe</label><input type="range" id="maxrun" min="1" max="3" value="1" title="Quante celle di seguito puo' occupare una scala senza pianerottolo. A 1 ogni rampa e' isolata come prima. A 2 o 3 i tratti dritti in pendenza costante diventano scalinate continue, a pendenza invariata."><span class="val" id="vM"></span></div>
+      <label class="ck"><input type="checkbox" id="st3d" title="Disegna le rampe come pedate orizzontali e alzate verticali invece che come piano inclinato con linee trasversali. Con questa spunta il cursore Gradini cambia significato: dice quanti gradini vale un livello di dislivello, quindi l'alzata e' alta uguale ovunque e una rampa che scende poco fa pochi gradini. Il moltiplicatore Grad. salita non viene usato. Le scale che salgono avvicinandosi restano schiacciate come prima: se danno fastidio, alza la camera, abbassa l'altezza livello o attiva Solo scale verso camera."><span>Gradini in rilievo</span></label>
+      <div class="r pl"><label for="round">Arrotondam.</label><input type="range" id="round" min="0" max="100" value="0" title="Attivo solo con la camera a 90 gradi, cioe' a labirinto piatto. Con la camera a 90 il labirinto diventa una pianta: le quote spariscono e con esse muri, scale e occlusioni, e il contorno dei corridoi diventa un profilo unico. Questo cursore smussa gli spigoli di quel profilo: a zero restano ad angolo retto come adesso, al massimo i corridoi diventano tubi. Nell'isometrico non ha alcun effetto."><span class="val" id="vAR"></span></div>
+      <div class="r"><label for="prot">Rot. pianta</label><input type="range" id="prot" min="0" max="90" value="45" title="Gira il piano del labirinto, solo in pianta. A zero i corridoi corrono in diagonale come nell'isometrico; a 45 gradi diventano orizzontali e verticali. Nell'isometrico non ha effetto: li' il piano non si puo' girare senza rifare ordine di disegno e facce visibili. Se usi una sagoma, ricordati che la spunta Sagoma dritta compensa la diagonale della griglia: a 45 gradi di rotazione va tolta."><span class="val" id="vPR"></span></div>
+      <div class="r pl"><label for="steps">Gradini</label><input type="range" id="steps" min="0" max="8" value="4" title="Densita dei gradini sulle rampe. A destra: gradini piu fitti; oltre un certo punto si impastano."><span class="val" id="vG"></span></div>
+      <div class="r"><label for="upb">Grad. salita</label><input type="range" id="upb" min="10" max="60" value="20" title="Moltiplicatore dei gradini sulle sole scale in salita, che sono piu strette. A destra: piu gradini li, per compensare."><span class="val" id="vU"></span></div>
+      <h2>Disegno</h2>
+      <div class="r pl"><label for="marg">Margine</label><input type="range" id="marg" min="0" max="25" value="0" title="Bordo bianco attorno al disegno, in percentuale del lato lungo del foglio."><span class="val" id="vMG"></span></div>
+      <label class="ck"><input type="checkbox" id="dritto" title="Ritaglia il labirinto perche' la sua impronta sullo schermo sia un rettangolo delle proporzioni del foglio, invece del rombo che l'isometria produce sempre. Il ritaglio tiene conto della camera: se cambi inclinazione o altezza livello il labirinto viene rigenerato per rifare il calcolo."><span>Dritto, riempie il foglio</span></label>
+      <div class="r pl"><label for="terr">Grana</label><input type="range" id="terr" min="0" max="100" value="0" title="Stende su tutto il disegno, labirinto compreso, una grana orientata come il piano di terra. Serve a dare a un modello grafico un appiglio con la direzione giusta, senza tracciare una sola linea. Il cursore e' l'intensita': a zero e' spenta. Finisce nell'anteprima, nel PNG su fondo bianco e nella sua uscita dedicata, mai nel PNG trasparente ne' nelle uscite tecniche."><span class="val" id="vTE"></span></div>
+      <div class="r"><label for="terrg">Finezza</label><input type="range" id="terrg" min="2" max="24" value="7" title="Quanto e' fine la grana, in pixel. A sinistra fitta come metallo spazzolato, a destra larga come venature di pietra."><span class="val" id="vTG"></span></div>
+      <label class="ck"><input type="checkbox" id="terrx" checked title="Sovrappone due passate, una per ciascun asse del terreno, invece di una sola. Una passata da' una direzione, due danno il piano. Togliendo la spunta resta lo spazzolato a un asse solo."><span>Grana intrecciata</span></label>
+      <div class="r wide"><label for="foglio">Foglio</label><select id="foglio" title="Forma della tela. Libero: la tela si stringe sul disegno, come adesso. A4: la tela viene allargata fino alle proporzioni di un A4, centrando il labirinto. Non ritaglia mai niente, aggiunge solo margine dal lato corto."><option value="0" selected>Libero</option><option value="0.7071">A4 verticale</option><option value="1.4142">A4 orizzontale</option></select></div>
+      <div class="r pl"><label for="lw">Sp. tratto</label><input type="range" id="lw" min="4" max="40" value="16" title="Spessore del tratto. A destra: linea piu grossa, adatta a stampe piccole."><span class="val" id="vW"></span></div>
+      <div class="r"><label for="lwf">Sp. camminabile</label><input type="range" id="lwf" min="0" max="40" value="16" title="Spessore del contorno e dei gradini nell'esportazione delle sole superfici calpestabili. A zero escono solo le sagome piene, senza linee."><b class="val" id="vWF"></b></div>
+      <div class="r wide pl"><label for="ctop">Colore piani</label><input type="color" id="ctop" value="#ffffff" title="Riempimento delle superfici calpestabili."></div>
+      <div class="r wide"><label for="cwall">Colore muri</label><input type="color" id="cwall" value="#9e9e9e" title="Riempimento delle facce verticali. La faccia rivolta a sinistra viene scurita del 14% per dare rilievo."></div>
+      <div class="r"><label for="solw">Sp. percorsi</label><input type="range" id="solw" min="5" max="90" value="30" title="Spessore delle linee di soluzione e rami, in frazione della larghezza del corridoio. A destra: linee spesse che riempiono il passaggio."><span class="val" id="vP"></span></div>
+      <div class="r wide pl"><label>Costruzione</label><span style="display:grid;grid-template-columns:1fr auto;gap:4px"><label class="ck" style="margin:0" title="Fa comparire il labirinto una diagonale per volta, dal fondo verso la camera: e' l'ordine in cui il disegno isometrico viene composto, quindi i blocchi si coprono fra loro nel modo giusto da soli. Parte premendo Genera. Non ha effetto con la camera a 90 gradi, dove la profondita' non esiste."><input type="checkbox" id="build"><span>Attiva</span></label><button id="play" style="padding:2px;font-size:10px" title="Rifa' partire la costruzione sul disegno che c'e', senza rigenerare il labirinto. La seconda volta e' immediata, perche' le bande sono gia' pronte: comoda per registrare.">Riproduci</button></span></div>
+      <div class="r"><label for="bdur">Durata</label><input type="range" id="bdur" min="1" max="30" value="8" title="Quanto dura la costruzione, dal primo blocco all'ultimo. E' una durata e non una velocita' apposta: cosi' il filmato esce della stessa lunghezza con qualunque dimensione di griglia."><span class="val" id="vBD"></span></div>
+      <label class="ck"><input type="checkbox" id="lab" checked title="Mostra le etichette START e END."><span>Etichette Start/End</span></label>
+      <label class="ck"><input type="checkbox" id="sol" title="Disegna il percorso corretto in rosso."><span>Soluzione</span></label>
+      <label class="ck"><input type="checkbox" id="br" title="Colora ogni diramazione che si stacca dal percorso corretto. Ogni ramo, con tutti i suoi vicoli ciechi, ha un colore proprio."><span>Rami colorati</span></label>
+    </div>
+    <div id="foot">
+      <button class="pri" id="gen" title="Pesca un seed nuovo a caso e ricostruisce tutto. Per rifare lo stesso labirinto cambiando solo l'aspetto, lascia stare questo e muovi gli altri comandi.">Genera</button>
+      <button id="png" title="Immagine completa su fondo bianco, alla risoluzione di stampa.">PNG</button>
+      <button id="svg" title="Salva il disegno completo in formato vettoriale. Non passa dal canvas del browser, quindi non ha limiti di dimensione e resta nitido a qualunque ingrandimento: e' la via da usare sulle griglie grandi, dove il PNG a piena risoluzione non ci sta. Photopea e Krita lo aprono.">SVG</button>
+      <button id="pngt" title="Come sopra ma senza fondo. I riempimenti dei piani restano opachi, servono a coprire quello che sta dietro.">PNG trasparente</button>
+      <button id="pngs" title="Solo la riga del percorso corretto, su fondo trasparente e con lo stesso inquadramento delle altre uscite: si sovrappone senza doverla allineare.">Solo soluzione (PNG)</button>
+      <button id="pngb" title="Solo le diramazioni colorate, su fondo trasparente e con lo stesso inquadramento delle altre uscite.">Solo rami (PNG)</button>
+      <button id="pngf" title="Esporta solo le superfici calpestabili, cioe' pavimenti e rampe, senza muri e senza contorni, su fondo trasparente. E' la mappa di dove si puo' camminare.">Solo camminabile (PNG)</button>
+      <button id="pngter" title="Esporta la sola grana, su fondo bianco e con lo stesso inquadramento delle altre uscite, senza il disegno sotto.">Solo grana (PNG)</button>
+      <button id="fit" title="Riporta zoom e posizione in modo che il labirinto stia tutto nella finestra.">Adatta alla vista</button>
+      <button id="save" title="Scrive un file con tutti i comandi e la sagoma caricata. Ricaricandolo si riottiene lo stesso identico disegno.">Salva parametri</button>
+      <button id="load" title="Rilegge un file di parametri salvato prima.">Carica parametri</button>
+      <input type="file" id="file" accept=".json,application/json" style="display:none">
+    </div>
+  </div>
+  <div id="stage"><div id="hud"></div></div>
+</div>
+
+<script>
+let TW=64, TH=64*Math.sin(48*Math.PI/180);
+// base della cella fissa: alzare la camera allunga il disegno in verticale
+// e basta. Normalizzare l'area annullerebbe meta' dell'effetto.
+function setTilt(deg){TW=64; TH=TW*Math.sin(deg*Math.PI/180);}
+let ZS=22, SKIRT=2, NSTEP=4, LW=1.6, UPB=2.0, SOLW=0.30, MAXRUN=1;
+let CTOP='#ffffff', CWR='#ffffff', CWL='#ffffff';
+/* Le cime dei muri pieni non possono avere il colore dei pavimenti, altrimenti
+   a colpo d'occhio non si distingue dove si cammina: prendono il colore dei
+   muri schiarito verso il bianco, cosi' restano chiaramente parte della massa. */
+function chiaro(hex,f){const v=parseInt(hex.slice(1),16);
+  const m=(x)=>Math.round(x+(255-x)*f);
+  const r=m(v>>16&255), g=m(v>>8&255), b=m(v&255);
+  return '#'+((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1);}
+function shade(hex,f){const v=parseInt(hex.slice(1),16);
+  const r=Math.round((v>>16&255)*f), g=Math.round((v>>8&255)*f), b=Math.round((v&255)*f);
+  return '#'+((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1);}
+/* Misurato a 150x150: con la copertura per livello al 71% la soluzione esce
+   interrotta in 14-24 punti, al 55% in 1-7, al 42% e sotto mai. La copertura
+   e' l'altezza di un livello diviso la profondita' di un tile, cioe' il numero
+   che l'HUD mostra gia'. Sotto quella soglia cercare un seed non serve. */
+const SOGLIA=42;
+const altSicura=()=>Math.floor(SOGLIA/100*TH);
+let SKIRT_F=2;
+let cells=null, bounds=null, solution=null, branches=null, startEnd=null, MAXZ=1;
+let LINK=null;   // vie aperte dell'ultima generazione, utile per i controlli
+let solExtra=[];  // tratti rossi in piu': le piazzole attraversate dal percorso
+let PZ=[];        // celle di ogni piazzola, utile per i controlli
+let view={x:0,y:0,k:1}, baseK=0, info=null;
+/* Punto del disegno che sta al centro della finestra. Appena l'utente sposta
+   o ingrandisce la vista viene annotato, e ogni rigenerazione lo rimette li'
+   invece di ricentrare sul labirinto: altrimenti dopo ogni abbassamento a
+   mano bisognerebbe ritrovare il punto su cui si stava lavorando. Adatta alla
+   vista lo cancella, ed e' il modo per tornare all'inquadratura intera. */
+let ancora=null;
+function updHud(){ if(!info)return;
+  const vis=Math.round(100*Math.abs(TH-ZS)/(TH+ZS));
+  const st=info.stat;
+  hud.textContent=`${info.n}\u00d7${info.m} \u00b7 z ${info.z0}\u2192${info.z1} \u00b7 ${info.t} tile \u00b7 salite ${vis}%`
+    +(st?` \u00b7 percorso ${st.len} celle (${st.quota}% del labirinto) \u00b7 ${st.bivi} bivi \u00b7 ${st.rami} rami, vicolo medio ${st.medio} max ${st.max}`:'')
+    /* Due guasti diversi, due messaggi diversi. Qualche vicolo cieco coperto e'
+       cosmetico; la soluzione interrotta rende il labirinto irrisolvibile, e
+       prima finivano nella stessa frase. */
+    +(VIS&&VIS.sol?` \u00b7 SOLUZIONE INTERROTTA in ${VIS.sol} punti`:'')
+    +(VIS&&!VIS.sol&&VIS.parz?` \u00b7 soluzione coperta in parte in ${VIS.parz} punti`:'')
+    +(VIS&&VIS.tot-VIS.sol>0?` \u00b7 ${VIS.tot-VIS.sol} vicoli nascosti`:'')
+    +(VIS&&VIS.tot?` (un livello copre il ${Math.round(100*ZS/TH)}% della cella dietro; sotto il ${SOGLIA}% la soluzione resta libera)`:'')
+    +(info.note||''); }
+/* La visibilita' dipende da camera e altezza livello, che si muovono dal vivo:
+   ricalcolarla a ogni scatto del cursore costerebbe qualche decina di
+   millisecondi di troppo, quindi si aspetta che la mano si fermi. */
+let visTimer=null;
+function ricalcolaVis(){ clearTimeout(visTimer);
+  visTimer=setTimeout(()=>{ if(!cells) return; VIS=visibilita(); updHud(); draw(true); },140); }
+
+/* Numeri che dicono se il labirinto e' difficile: quanto e' lungo il percorso
+   corretto, quante decisioni impone, quanto sono profondi i vicoli ciechi. */
+function statistiche(n,m,par,mainSet,celleVive){
+  const N=n*m, kids=Array.from({length:N},()=>[]);
+  for(let k=0;k<N;k++) if(par[k]>=0) kids[par[k]].push(k);
+  let bivi=0, rami=0, somma=0, massimo=0;
+  for(const c of mainSet){
+    let fuori=0;
+    for(const k of kids[c]) if(!mainSet.has(k)) fuori++;
+    if(fuori>0) bivi++;
+    for(const k of kids[c]){
+      if(mainSet.has(k)) continue;
+      rami++;
+      const st=[[k,1]];
+      while(st.length){
+        const [x,d]=st.pop();
+        if(d>massimo) massimo=d;
+        if(!kids[x].length) somma+=d;              // e' un vicolo cieco
+        for(const g of kids[x]) st.push([g,d+1]);
+      }
+    }
+  }
+  const foglie=[];
+  for(let k=0;k<N;k++) if(par[k]>=0 && !kids[k].length && !mainSet.has(k)) foglie.push(k);
+  const medio=foglie.length? (somma/foglie.length) : 0;
+  return { len:mainSet.size, quota:Math.round(100*mainSet.size/Math.max(1,celleVive)),
+           bivi, rami, medio:medio.toFixed(1), max:massimo };
+}
+
+/* ---------- PRNG ---------- */
+function rng(s){let a=s>>>0||1;return()=>{a^=a<<13;a>>>=0;a^=a>>17;a^=a<<5;a>>>=0;return a/4294967296;}}
+
+/* ---------- maschera ---------- */
+let MASK=null, MASKSRC=null;      // MASK: Uint8Array n*m ; MASKSRC: dataURL per il salvataggio
+function maskFromImage(img,n,m,upright){
+  // La griglia e' ruotata di 45 gradi sullo schermo. Campionando in (i,j) la
+  // sagoma esce a rombo; campionando in (i-j, i+j) esce dritta, al prezzo di
+  // usare solo meta' delle celle. Lo schiacciamento verticale resta quello
+  // della proiezione, quindi l'inclinazione camera resta libera.
+  const W = upright ? (n+m) : n, H = upright ? (n+m) : m;
+  const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
+  const cx=cv.getContext('2d');
+  cx.fillStyle='#fff'; cx.fillRect(0,0,W,H);
+  const rot=(+($('rot')||{value:0}).value||0)*Math.PI/180;
+  if(rot){ cx.translate(W/2,H/2); cx.rotate(rot); cx.translate(-W/2,-H/2); }
+  if(upright){
+    // le celle valide formano un rombo: l'immagine va inscritta li' dentro,
+    // altrimenti gli angoli finiscono fuori griglia e la sagoma esce tagliata
+    // ruotando, la sagoma va rimpicciolita o gli angoli escono dal rombo
+    const S=Math.max(2,(Math.min(n,m)-1)*(rot? 0.72 : 1));
+    cx.drawImage(img, (n+m)/2-S/2, (n+m-2)/2-S/2, S, S);
+  } else if(rot){
+    const S=Math.min(W,H)*0.72;
+    cx.drawImage(img, W/2-S/2, H/2-S/2, S, S);
+  } else cx.drawImage(img,0,0,W,H);
+  cx.setTransform(1,0,0,1,0,0);
+  const d=cx.getImageData(0,0,W,H).data, out=new Uint8Array(n*m);
+  const pieno=q=>{ const a=d[q*4+3];
+    return (a>128 && (d[q*4]*0.299+d[q*4+1]*0.587+d[q*4+2]*0.114)<128) ? 1:0; };
+  if(!upright){ for(let k=0;k<n*m;k++) out[k]=pieno(k); return out; }
+  for(let j=0;j<m;j++)for(let i=0;i<n;i++){
+    const u=i-j+m, v=i+j;                          // coordinate schermo, gia' traslate
+    if(u<0||u>=W||v<0||v>=H) continue;
+    out[j*n+i]=pieno(v*W+u);
+  }
+  return out;
+}
+function largestComponent(mask,n,m){              // scarta le isole staccate
+  const N=n*m, lab=new Int32Array(N).fill(-1);
+  let best=-1, bestSize=0, comp=0;
+  for(let s0=0;s0<N;s0++){
+    if(!mask[s0]||lab[s0]>=0) continue;
+    const q=[s0]; lab[s0]=comp; let size=0;
+    while(q.length){
+      const c=q.pop(); size++;
+      const i=c%n, j=(c/n)|0;
+      const nb=[];
+      if(i>0)nb.push(c-1); if(i<n-1)nb.push(c+1);
+      if(j>0)nb.push(c-n); if(j<m-1)nb.push(c+n);
+      for(const x of nb) if(mask[x]&&lab[x]<0){lab[x]=comp;q.push(x);}
+    }
+    if(size>bestSize){bestSize=size;best=comp;}
+    comp++;
+  }
+  if(best<0) return {mask:null,kept:0,dropped:0,islands:0};
+  const out=new Uint8Array(N); let dropped=0;
+  for(let k=0;k<N;k++){ if(mask[k]){ if(lab[k]===best) out[k]=1; else dropped++; } }
+  return {mask:out,kept:bestSize,dropped,islands:comp};
+}
+/* Le celle di bordo vanno percorse seguendo il contorno della sagoma, non
+   ordinate per diagonale: su una forma concava, come un cuore, l'ordinamento
+   per diagonale salta di colpo dalla cima di un lobo al fondo dell'incavo, e
+   il cursore sembra impazzire. Qui si insegue il perimetro con la regola
+   della mano sinistra e si tiene il tratto rivolto verso lo spettatore, o
+   quello opposto per l'ingresso. */
+function contorno(mask,n,m){
+  const ok=(i,j)=> i>=0&&i<n&&j>=0&&j<m && (!mask||mask[j*n+i]);
+  // celle di bordo: hanno almeno un lato affacciato sul vuoto
+  const B=[], set=new Set();
+  for(let j=0;j<m;j++)for(let i=0;i<n;i++){
+    if(!ok(i,j)) continue;
+    if(ok(i-1,j)&&ok(i+1,j)&&ok(i,j-1)&&ok(i,j+1)) continue;
+    B.push([i,j]); set.add(i+','+j);
+  }
+  if(!B.length) return [];
+  // si percorre l'anello passando ogni volta alla cella di bordo adiacente
+  // ancora libera, prima le quattro dirette e poi le diagonali
+  const usate=new Set();
+  const pass=[[1,0],[0,1],[-1,0],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+  let cur=B[0];
+  const out=[];
+  while(cur){
+    out.push(cur); usate.add(cur[0]+','+cur[1]);
+    let nxt=null;
+    for(const [dx,dy] of pass){
+      const k=(cur[0]+dx)+','+(cur[1]+dy);
+      if(set.has(k)&&!usate.has(k)){ nxt=[cur[0]+dx,cur[1]+dy]; break; }
+    }
+    cur=nxt;
+  }
+  return out;
+}
+function bordo(mask,n,m,far){
+  const ok=(i,j)=> i>=0&&i<n&&j>=0&&j<m && (!mask||mask[j*n+i]);
+  const esposta=([i,j])=> far ? (!ok(i-1,j)||!ok(i,j-1)) : (!ok(i+1,j)||!ok(i,j+1));
+  const C=contorno(mask,n,m);
+  if(C.length){
+    const f=C.map(esposta);
+    // tratto contiguo piu' lungo affacciato dal lato giusto, cercato in modo ciclico
+    let best=[-1,0], run=0, start=0;
+    for(let t=0;t<C.length*2;t++){
+      const k=t%C.length;
+      if(f[k]){ if(run===0) start=k; run++; if(run>best[1]) best=[start,Math.min(run,C.length)]; }
+      else run=0;
+    }
+    if(best[0]>=0){
+      /* Prima il cursore copriva solo questo tratto, e su una sagoma frastagliata
+         il perimetro si spezza in molti archi: ne restava percorribile uno solo,
+         scelto a caso fra quelli. Ora si gira tutto il contorno. Per non
+         spostare i parametri gia' salvati, l'anello viene ruotato in modo che a
+         meta' corsa il cursore dia esattamente la cella che dava prima. */
+      const run=[], v1=new Set();
+      for(let t=0;t<best[1];t++){
+        const c=C[(best[0]+t)%C.length], k=c[0]+','+c[1];
+        if(!v1.has(k)){ v1.add(k); run.push(c); }
+      }
+      // sempre da sinistra a destra sullo schermo lungo il tratto affacciato
+      if(run.length>1 && (run[0][0]-run[0][1])>(run[run.length-1][0]-run[run.length-1][1])) run.reverse();
+      const centro=run[Math.round(0.5*(run.length-1))];
+      const ring=[], v2=new Set();
+      for(const c of C){ const k=c[0]+','+c[1]; if(!v2.has(k)){ v2.add(k); ring.push(c); } }
+      const dov=c=>ring.findIndex(q=>q[0]===c[0]&&q[1]===c[1]);
+      if(run.length>1){
+        const i0=dov(run[0]), i1=dov(run[1]);
+        if(i0>=0 && i1>=0 && ((i1-i0+ring.length)%ring.length)!==1) ring.reverse();
+      }
+      const ic=dov(centro), meta=Math.round(0.5*(ring.length-1));
+      if(ic>=0 && ring.length){
+        const off=((ic-meta)%ring.length+ring.length)%ring.length;
+        return ring.slice(off).concat(ring.slice(0,off));
+      }
+      if(ring.length) return ring;
+    }
+  }
+  // ripiego: una cella per diagonale, come prima
+  const per=new Map();
+  for(let j=0;j<m;j++)for(let i=0;i<n;i++){
+    const k=j*n+i; if(mask&&!mask[k]) continue;
+    if(!esposta([i,j])) continue;
+    const u=i-j, d=i+j, cur=per.get(u);
+    if(!cur || (far ? d<cur[2] : d>cur[2])) per.set(u,[i,j,d]);
+  }
+  return [...per.entries()].sort((a,b)=>a[0]-b[0]).map(e=>[e[1][0],e[1][1]]);
+}
+function pickEnd(mask,n,m,frac,far){
+  const lista=bordo(mask,n,m,far);
+  if(!lista.length) return [0,0];
+  const k=Math.round(frac*(lista.length-1));
+  return lista[Math.max(0,Math.min(lista.length-1,k))];
+}
+
+/* Percorso obbligato che tocca la tappa: si scava prima una spina S->W->E,
+   poi l'albero cresce intorno. Cosi' la tappa sta davvero sul percorso
+   corretto, invece di sperare che il caso ce la porti. */
+/* La spina obbligata seguiva sempre un vagabondaggio casuale, quindi con la
+   tappa attiva la tortuosita' non si sentiva piu'. Ora il parametro decide
+   quanto spesso il passo punta verso la meta invece che a caso: alto = giri
+   lunghi, basso = quasi la via diretta. */
+function camminoCasuale(n,m,R,ok,da,a,usate,vaga){
+  const N=n*m, vis=new Uint8Array(N), par=new Int32Array(N).fill(-1);
+  for(let k=0;k<N;k++) if(!ok(k)||usate[k]) vis[k]=1;
+  vis[da]=0; vis[a]=usate[a]?0:vis[a];
+  const st=[da]; vis[da]=1;
+  while(st.length){
+    const c=st[st.length-1];
+    if(c===a) break;
+    const ci=c%n, cj=(c/n)|0, nb=[];
+    if(ci>0)nb.push(c-1); if(ci<n-1)nb.push(c+1);
+    if(cj>0)nb.push(c-n); if(cj<m-1)nb.push(c+n);
+    const lib=nb.filter(k=>!vis[k]);
+    if(!lib.length){ st.pop(); continue; }
+    let nx;
+    if(R()<(1-(vaga===undefined?1:vaga))){        // passo mirato verso la meta
+      const ai=a%n, aj=(a/n)|0;
+      let bd=1e9;
+      for(const k of lib){ const d=Math.abs(k%n-ai)+Math.abs(((k/n)|0)-aj); if(d<bd){bd=d;nx=k;} }
+    } else nx=lib[Math.floor(R()*lib.length)];
+    vis[nx]=1; par[nx]=c; st.push(nx);
+  }
+  if(st[st.length-1]!==a) return null;
+  return st.slice();
+}
+function spina(n,m,R,mask,tappe,vaga){          // tappe = [partenza, ...soste, arrivo]
+  const ok=k=>!mask||mask[k];
+  const N=n*m;
+  for(let prova=0;prova<24;prova++){
+    const usate=new Uint8Array(N);
+    let tot=null, rotto=false;
+    for(let t=0;t<tappe.length-1 && !rotto;t++){
+      const a=camminoCasuale(n,m,R,ok,tappe[t],tappe[t+1],usate,vaga);
+      if(!a){ rotto=true; break; }
+      for(const k of a) usate[k]=1;
+      usate[tappe[t+1]]=0;                       // la tratta dopo riparte da qui
+      tot = tot ? tot.concat(a.slice(1)) : a;
+    }
+    if(!rotto && tot) return tot;
+  }
+  return null;
+}
+
+/* ---------- labirinto: growing tree ---------- */
+function buildMaze(n,m,R,newest,root,mask,spine){
+  const idx=(i,j)=>j*n+i, N=n*m;
+  const ok=k=>!mask||mask[k];
+  const par=new Int32Array(N).fill(-1), vis=new Uint8Array(N);
+  const link=new Set();
+  for(let k=0;k<N;k++) if(!ok(k)) vis[k]=1;      // fuori sagoma: mai visitare
+  let act=[root]; vis[root]=1;
+  if(spine && spine.length){                     // la spina e' gia' scavata
+    act=[];
+    for(let t=0;t<spine.length;t++){
+      const c=spine[t]; vis[c]=1; act.push(c);
+      if(t>0){ const q=spine[t-1]; par[c]=q; link.add(q<c?q+':'+c:c+':'+q); }
+    }
+  }
+  while(act.length){
+    const p = R()<newest ? act.length-1 : Math.floor(R()*act.length);
+    const c=act[p], ci=c%n, cj=(c/n)|0;
+    const nb=[];
+    if(ci>0&&!vis[idx(ci-1,cj)])nb.push(idx(ci-1,cj));
+    if(ci<n-1&&!vis[idx(ci+1,cj)])nb.push(idx(ci+1,cj));
+    if(cj>0&&!vis[idx(ci,cj-1)])nb.push(idx(ci,cj-1));
+    if(cj<m-1&&!vis[idx(ci,cj+1)])nb.push(idx(ci,cj+1));
+    if(!nb.length){act.splice(p,1);continue;}
+    const nx=nb[Math.floor(R()*nb.length)];
+    vis[nx]=1; par[nx]=c; link.add(c<nx?c+':'+nx:nx+':'+c); act.push(nx);
+  }
+  const reach=new Uint8Array(N);
+  reach[root]=1;
+  for(let k=0;k<N;k++) if(par[k]>=0) reach[k]=1;
+  return {par,link,idx,reach};
+}
+
+/* Piazzole: gruppi di celle senza muri interni, tutte alla stessa quota.
+   Si accetta un gruppo solo se l'albero lo collega al resto con un unico arco:
+   in quel caso gli anelli che si creano restano chiusi dentro la stanza, che
+   e' un vicolo cieco con una sola porta, e il percorso corretto resta unico.
+   Chi passa puo' girarci intorno, ma non ci guadagna niente. */
+function piazzole(n,m,par,link,mask,R,quante,celle,vietate){
+  if(!quante) return {gruppo:null, fatte:0, lista:[]};
+  const N=n*m, gruppo=new Int32Array(N).fill(-1);
+  const vivo=k=>(!mask||mask[k]);
+  const dentro=(i,j)=>i>=0&&i<n&&j>=0&&j<m;
+  const arco=(a,b)=>par[a]===b||par[b]===a;
+  const forme = celle>=6 ? [[2,3],[3,2]] : [[2,2]];
+  const pos=[];
+  for(let j=0;j<m;j++)for(let i=0;i<n;i++) pos.push([i,j]);
+  for(let t=pos.length-1;t>0;t--){ const q=Math.floor(R()*(t+1)); const x=pos[t]; pos[t]=pos[q]; pos[q]=x; }
+
+  let fatte=0;
+  const lista=[];
+  for(const [i0,j0] of pos){
+    if(fatte>=quante) break;
+    const f=forme[Math.floor(R()*forme.length)];
+    const cs=[];
+    let buono=true;
+    for(let dj=0;dj<f[1]&&buono;dj++)for(let di=0;di<f[0];di++){
+      const i=i0+di, j=j0+dj;
+      if(!dentro(i,j)){ buono=false; break; }
+      const k=j*n+i;
+      if(!vivo(k) || gruppo[k]>=0){ buono=false; break; }
+      cs.push(k);
+    }
+    if(!buono) continue;
+    const set=new Set(cs);
+    let esterni=0, interni=0;
+    for(const k of cs){
+      const i=k%n, j=(k/n)|0;
+      for(const [di,dj] of [[1,0],[-1,0],[0,1],[0,-1]]){
+        const ni=i+di, nj=j+dj;
+        if(!dentro(ni,nj)) continue;
+        const q=nj*n+ni;
+        if(!arco(k,q)) continue;
+        if(set.has(q)){ if(k<q) interni++; } else esterni++;
+      }
+    }
+    /* Unica condizione che conta: le celle devono gia' stare insieme
+       nell'albero. Se e' cosi', gli anelli che si creano aprendo i muri interni
+       hanno per forza entrambi i lati dentro il gruppo, quindi la scorciatoia
+       che nasce non porta da nessuna parte se non dentro la stanza. Quante
+       porte abbia la stanza e' irrilevante: contarle, come facevo prima,
+       escludeva proprio le piazzole sul percorso, che ne hanno almeno due. */
+    if(interni!==cs.length-1) continue;
+    if(vietate && cs.some(k=>vietate.has(k))) continue;   // fuori dal percorso
+    for(const k of cs) gruppo[k]=fatte;
+    lista.push(cs.slice());
+    for(const k of cs){                           // via i muri interni
+      const i=k%n, j=(k/n)|0;
+      for(const [di,dj] of [[1,0],[0,1]]){
+        const q=(j+dj)*n+(i+di);
+        if(set.has(q)) link.add(k<q?k+':'+q:q+':'+k);
+      }
+    }
+    fatte++;
+  }
+  return {gruppo,fatte,lista};
+}
+
+/* ---------- quote ---------- */
+function assignZ(n,m,par,maxZ,descent,R,mono,root,gruppo){
+  const N=n*m, z=new Int16Array(N).fill(0);
+  const kids=Array.from({length:N},()=>[]);
+  for(let k=0;k<N;k++) if(par[k]>=0) kids[par[k]].push(k);
+  z[root]=maxZ;
+  const span=Math.max(1,n+m-2);
+  const st=[root];
+  while(st.length){
+    const c=st.pop(), ci=c%n, cj=(c/n)|0;
+    for(const k of kids[c]){
+      const ki=k%n, kj=(k/n)|0;
+      const down=(ki>ci)||(kj>cj);           // verso il basso schermo
+      // quota bersaglio: scende linearmente verso il basso-destra dello schermo
+      const tgt=maxZ*(1-(ki+kj)/span);
+      const err=Math.max(-1,Math.min(1,(z[c]-tgt)/2));   // >0 = troppo alto
+      let pD=Math.max(0,Math.min(1, 0.34+descent*err*0.60));
+      let pU=Math.max(0,Math.min(1, 0.34-descent*err*0.60));
+      // solo rampe rivolte alla camera: mai salire avvicinandosi
+      if(mono){ if(down){pU=0; pD=Math.max(pD,0.40);} else {pD=0; pU=Math.max(pU,0.40);} }
+      // con le scale lunghe attive conviene avere meno tratti in piano,
+      // altrimenti le sequenze in pendenza continua non si formano quasi mai
+      if(MAXRUN>1){ const f=1+(MAXRUN-1)*0.28, t=pD+pU;
+        if(t>0){ const sc=Math.min(1,t*f)/t; pD*=sc; pU*=sc; } }
+      const r=R();
+      let d = r<pD ? -1 : (r<pD+pU ? 1 : 0);
+      // dentro una piazzola il pavimento e' unico: nessun dislivello
+      if(gruppo && gruppo[k]>=0 && gruppo[k]===gruppo[c]) d=0;
+      z[k]=Math.max(0,Math.min(maxZ,z[c]+d));
+      st.push(k);
+    }
+  }
+  return z;
+}
+
+/* ---------- griglia di render ---------- */
+function buildCells(n,m,link,z,live){
+  const c=new Map(), K=(x,y)=>x+','+y;
+  const on=k=>!live||live[k];
+  const has=(a,b)=>link.has(a<b?a+':'+b:b+':'+a);
+  // Un nodo diventa inclinato se e' un tratto dritto in pendenza costante:
+  // due soli collegamenti, opposti, con lo stesso dislivello nello stesso verso.
+  // Cosi' la scala prosegue sulla cella attigua senza pianerottolo, a pendenza invariata.
+  const slope=new Map();
+  if(MAXRUN>1){
+    for(let j=0;j<m;j++)for(let i=0;i<n;i++){
+      const a=j*n+i; if(!on(a)) continue;
+      const L=i>0&&has(a,a-1), Rr=i<n-1&&has(a,a+1);
+      const U=j>0&&has(a,a-n), D=j<m-1&&has(a,a+n);
+      const deg=(L?1:0)+(Rr?1:0)+(U?1:0)+(D?1:0);
+      if(deg!==2) continue;
+      // basta che il dislivello prosegua nello stesso verso: il nodo raccorda
+      // i due collegamenti e la scala continua senza pianerottolo
+      if(L&&Rr){ const d1=z[a]-z[a-1], d2=z[a+1]-z[a];
+        if(d1!==0 && d2!==0 && Math.sign(d1)===Math.sign(d2)) slope.set(a,{ax:'x',d:(d1+d2)/2}); }
+      else if(U&&D){ const d1=z[a]-z[a-n], d2=z[a+n]-z[a];
+        if(d1!==0 && d2!==0 && Math.sign(d1)===Math.sign(d2)) slope.set(a,{ax:'y',d:(d1+d2)/2}); }
+    }
+    // spezza le sequenze piu' lunghe del massimo consentito
+    for(const axis of ['x','y']){
+      const step = axis==='x' ? 1 : n;
+      const seen=new Set();
+      for(let a=0;a<n*m;a++){
+        const s0=slope.get(a);
+        if(!s0||s0.ax!==axis||seen.has(a)) continue;
+        const prev=a-step;
+        const ps=slope.get(prev);
+        if(ps&&ps.ax===axis&&ps.d===s0.d&&(axis==='x'?(a%n)>0:a>=n)) continue;  // non e' l'inizio
+        let run=[], k=a;
+        while(true){
+          const sk=slope.get(k);
+          if(!sk||sk.ax!==axis||sk.d!==s0.d) break;
+          if(axis==='x'&&(k%n)===n-1&&run.length) {}
+          run.push(k); seen.add(k);
+          const nx=k+step;
+          if(axis==='x'&&(nx%n)===0) break;
+          if(nx>=n*m) break;
+          k=nx;
+        }
+        for(let t=0;t<run.length;t++)
+          if((t+1)%MAXRUN===0) slope.delete(run[t]);   // pianerottolo ogni MAXRUN celle
+      }
+    }
+  }
+  // Distribuisce il dislivello linearmente su tutta la scalinata, da pianerottolo
+  // a pianerottolo: ogni cella (nodo o collegamento) scende della stessa quantita'.
+  for(const axis of ['x','y']){
+    const step = axis==='x' ? 1 : n;
+    const done=new Set();
+    for(let a0=0;a0<n*m;a0++){
+      const s0=slope.get(a0);
+      if(!s0||s0.ax!==axis||done.has(a0)) continue;
+      const pv=slope.get(a0-step);
+      if(pv&&pv.ax===axis&&!(axis==='x'&&(a0%n)===0)) continue;   // non e' l'inizio
+      const run=[]; let k=a0;
+      while(true){ const sk=slope.get(k);
+        if(!sk||sk.ax!==axis) break;
+        run.push(k); done.add(k);
+        const nx=k+step;
+        if(axis==='x'&&(nx%n)===0) break;
+        if(nx>=n*m) break;
+        k=nx; }
+      const zA=z[run[0]-step], zB=z[run[run.length-1]+step];
+      if(zA===undefined||zB===undefined){ run.forEach(q=>slope.delete(q)); continue; }
+      const N=2*run.length+1;                       // celle fra i due pianerottoli
+      const at=jj=>zA+(zB-zA)*jj/N;
+      run.forEach((q,ii)=>{ const sl=slope.get(q);
+        sl.back=at(2*ii+1); sl.front=at(2*ii+2); });
+    }
+  }
+  for(let j=0;j<m;j++)for(let i=0;i<n;i++){
+    if(!on(j*n+i)) continue;
+    const a=j*n+i, h=z[a], sl=slope.get(a);
+    if(sl && sl.back!==undefined){
+      const lo=sl.back, hi=sl.front;
+      c.set(K(2*i,2*j), sl.ax==='x'
+        ? {N:lo,W:lo,E:hi,S:hi,ramp:lo!==hi,ax:'x'}
+        : {N:lo,E:lo,W:hi,S:hi,ramp:lo!==hi,ax:'y'});
+    } else c.set(K(2*i,2*j),{N:h,E:h,S:h,W:h,ramp:false});
+  }
+  // quota al bordo di un nodo: se inclinato, il suo spigolo verso il vicino
+  const edge=(a,ax,forward)=>{
+    const sl=slope.get(a);
+    if(!sl||sl.ax!==ax||sl.back===undefined) return z[a];
+    return forward?sl.front:sl.back;
+  };
+  for(let j=0;j<m;j++)for(let i=0;i<n;i++){
+    const a=j*n+i;
+    if(i<n-1){const b=a+1;
+      if(link.has(a+':'+b)){
+        const ha=edge(a,'x',true), hb=edge(b,'x',false);
+        c.set(K(2*i+1,2*j),{N:ha,W:ha,E:hb,S:hb,ramp:ha!==hb,ax:'x'});}}
+    if(j<m-1){const b=a+n;
+      if(link.has(a+':'+b)){
+        const ha=edge(a,'y',true), hb=edge(b,'y',false);
+        c.set(K(2*i,2*j+1),{N:ha,E:ha,W:hb,S:hb,ramp:ha!==hb,ax:'y'});}}
+  }
+  /* Il quadratino diagonale fra quattro nodi non corrisponde a nessun
+     collegamento, quindi non veniva creato: le piazzole risultavano bucate al
+     centro. Quando tutti e quattro i lati sono aperti quel vuoto non ha senso,
+     ed e' una condizione che in un labirinto perfetto non capita mai. */
+  for(let j=0;j<m-1;j++)for(let i=0;i<n-1;i++){
+    const a=j*n+i, b=a+1, d=a+n, e=a+n+1;
+    if(!on(a)||!on(b)||!on(d)||!on(e)) continue;
+    if(!(has(a,b)&&has(d,e)&&has(a,d)&&has(b,e))) continue;
+    const h=z[a];
+    if(z[b]!==h||z[d]!==h||z[e]!==h) continue;      // solo se e' un piano unico
+    c.set(K(2*i+1,2*j+1),{N:h,E:h,S:h,W:h,ramp:false});
+  }
+  return c;
+}
+
+const VER='62';   // unica fonte: titolo, nomi dei file e formato salvato
+
+/* ---------- visibilita' ---------- */
+/* Quanto di ogni corridoio resta scoperto. Serve perche' un corridoio nascosto
+   dietro un blocco piu' vicino e piu' alto rende il labirinto irrisolvibile:
+   la riga della soluzione lo attraversa lo stesso, essendo disegnata sopra a
+   tutto, ma chi risolve a mano non ha modo di sapere che quel passaggio c'e'.
+
+   Non e' una stima geometrica: campiona il piano di calpestio di ogni cella e
+   chiede, per ogni campione, se qualche cella piu' vicina lo copre. Le celle
+   candidate sono poche e si trovano subito: devono stare sulla stessa colonna
+   di schermo, cioe' avere gx-gy entro uno, e appena una e' cosi' avanti che
+   nemmeno alla quota massima arriverebbe a coprire, si puo' smettere. */
+/* Un corridoio della soluzione va visto tutto, non per un terzo: con la vecchia
+   soglia del 35% restavano in piedi le celle coperte fra un quarto e meta',
+   quelle che il pannello segna in giallo. Su un 200x200 erano ventidue sulle
+   quattrocento celle del percorso, e si vedevano. Alzare l'asticella alla piena
+   visibilita' non costa ne' tempo ne' escursione di quote. */
+const PIENA=0.999;
+let VIS=null, RIP_CTX=null;
+/* Le tre facce piene di una cella in coordinate schermo: il piano di calpestio
+   e i due muri rivolti alla camera. I muri scendono solo fino alla quota del
+   vicino, perche' sotto ci pensa il vicino con le sue facce. */
+const BOTv=(c,t)=>c.base!==undefined?c.base:t-(c.sk===undefined?SKIRT:c.sk);
+function facceCella(gx,gy,c){
+  const R=cells.get((gx+1)+','+gy), L=cells.get(gx+','+(gy+1));
+  const q=(x,y,h)=>[px(x,y),py(x,y,h)];
+  const f=[[q(gx,gy,c.N),q(gx+1,gy,c.E),q(gx+1,gy+1,c.S),q(gx,gy+1,c.W)]];
+  const r1=R?Math.min(c.E,R.N):BOTv(c,c.E), r2=R?Math.min(c.S,R.W):BOTv(c,c.S);
+  if(c.E>r1||c.S>r2) f.push([q(gx+1,gy,c.E),q(gx+1,gy+1,c.S),q(gx+1,gy+1,r2),q(gx+1,gy,r1)]);
+  const l1=L?Math.min(c.W,L.N):BOTv(c,c.W), l2=L?Math.min(c.S,L.E):BOTv(c,c.S);
+  if(c.W>l1||c.S>l2) f.push([q(gx,gy+1,c.W),q(gx+1,gy+1,c.S),q(gx+1,gy+1,l2),q(gx,gy+1,l1)]);
+  return f;
+}
+const dentroPoligono=(pt,pg)=>{ let ok=false;
+  for(let i=0,j=pg.length-1;i<pg.length;j=i++){
+    const a=pg[i], b=pg[j];
+    if((a[1]>pt[1])!==(b[1]>pt[1]) &&
+       pt[0] < (b[0]-a[0])*(pt[1]-a[1])/(b[1]-a[1])+a[0]) ok=!ok;
+  }
+  return ok; };
+/* Con un insieme di chiavi in ingresso guarda solo quelle celle e dice anche
+   chi le copre: serve alla riparazione mirata, che deve sapere quale blocco
+   abbassare. Senza argomento si comporta come prima e non registra nulla. */
+function visibilita(solo){
+  if(!cells) return null;
+  const get=(x,y)=>cells.get(x+','+y);
+  const byD=new Map(); let maxH=-1e9;
+  const tutte=[];
+  for(const [k,c] of cells){
+    const [gx,gy]=k.split(',').map(Number);
+    const o={gx,gy,c,s:gx+gy,d:gx-gy,k};
+    tutte.push(o);
+    if(!byD.has(o.d)) byD.set(o.d,[]);
+    byD.get(o.d).push(o);
+    maxH=Math.max(maxH,c.N,c.E,c.S,c.W);
+  }
+  for(const a of byD.values()) a.sort((u,v)=>u.s-v.s);
+  const dentro=dentroPoligono;
+  const cache=new Map();
+  const facceDi=o=>{ let f=cache.get(o.k); if(!f){ f=facceCella(o.gx,o.gy,o.c); cache.set(o.k,f);} return f; };
+  /* Su griglie molto grandi sedici campioni per cella diventano decine di
+     milioni di prove a ogni generazione. Sopra una certa taglia bastano
+     quattro campioni: la stima e' piu' grossolana ma serve solo a contare i
+     corridoi coperti, non a ritagliarli. */
+  const U = cells.size>20000 ? [0.25,0.75] : [0.125,0.375,0.625,0.875];
+  const out=new Map(), occ=solo?new Map():null;
+  for(const o of (solo?tutte.filter(t=>solo.has(t.k)):tutte)){
+    const {gx,gy,c}=o;
+    let pyMax=-1e9;
+    for(const [x,y,h] of [[gx,gy,c.N],[gx+1,gy,c.E],[gx+1,gy+1,c.S],[gx,gy+1,c.W]])
+      pyMax=Math.max(pyMax,py(x,y,h));
+    // candidati: stessa colonna di schermo, piu' vicini, e ancora abbastanza
+    // indietro da poter arrivare a coprire
+    const cand=[];
+    for(let dd=-1;dd<=1;dd++){
+      const arr=byD.get(o.d+dd); if(!arr) continue;
+      for(const q of arr){
+        if(q.s<=o.s) continue;
+        if(q.s*TH/2 - maxH*ZS > pyMax) break;   // ordinati per s: piu' avanti e' inutile
+        cand.push(q);
+      }
+    }
+    let vis=0;
+    for(const u of U) for(const v of U){
+      const h=c.N*(1-u)*(1-v)+c.E*u*(1-v)+c.S*u*v+c.W*(1-u)*v;
+      const pt=[px(gx+u,gy+v),py(gx+u,gy+v,h)];
+      let cop=false;
+      for(const q of cand){ for(const f of facceDi(q)) if(dentro(pt,f)){ cop=true;
+        if(occ){ let st=occ.get(o.k); if(!st){st=new Set();occ.set(o.k,st);} st.add(q.k); }
+        break; } if(cop)break; }
+      if(!cop) vis++;
+    }
+    out.set(o.k, vis/(U.length*U.length));
+  }
+  if(solo) return {frac:out, occ};
+  // celle attraversate dalla soluzione
+  const sol=new Set();
+  for(const p of (solution||[])) sol.add(p[0]+','+p[1]);
+  for(const seg of (solExtra||[])) for(const p of seg) sol.add(p[0]+','+p[1]);
+  let tot=0, insol=0, parz=0;
+  for(const [k,f] of out){ const q=cells.get(k);
+    if(q&&q.suolo) continue;            // la massa non e' un corridoio da vedere
+    if(f<0.35){ tot++; if(sol.has(k)) insol++; }
+    else if(f<PIENA && sol.has(k)) parz++; }
+  return {frac:out, tot, sol:insol, parz};
+}
+
+
+/* ---------- quote: impalcatura condivisa ---------- */
+/* La usano la riparazione automatica e gli abbassamenti a mano. Le quote si
+   muovono per rappresentante, cosi' una piazzola si sposta tutta insieme e il
+   suo pavimento resta piano. Livella rimette il passo fra due corridoi
+   collegati a un livello solo, sempre scendendo: senza, ogni abbassamento
+   aprirebbe un gradino doppio, cioe' un muro in mezzo alla strada. */
+function impalcatura(n,m,z,link,reach,mask,pz){
+  const vivo=k=>reach[k] && (!mask||mask[k]);
+  const rad=new Int32Array(n*m);
+  for(let k=0;k<n*m;k++) rad[k]=(pz.gruppo&&pz.gruppo[k]>=0)?(n*m+pz.gruppo[k]):k;
+  const H=new Map();
+  for(let k=0;k<n*m;k++) if(vivo(k)) H.set(rad[k],z[k]);
+  /* Nelle chiavi dei collegamenti il primo indice e' sempre il minore, e un
+     indice piu' grande vuol dire una cella piu' avanti sullo schermo: in ogni
+     coppia b e' quella rivolta alla camera. Serve a Solo scale verso camera. */
+  const conn=[];
+  for(const e of link){ const [a,b]=e.split(':').map(Number);
+    if(vivo(a)&&vivo(b)&&rad[a]!==rad[b]) conn.push([a,b]); }
+  /* Rimette il passo fra corridoi collegati a un livello solo, sempre
+     scendendo. Con Solo scale verso camera c'e' un vincolo in piu': andando
+     verso la camera non si sale mai. Abbassare una cella lontana lo rompeva,
+     e la riparazione ne rompeva una sessantina per labirinto: il vincolo
+     nasceva in assignZ e nessuno lo rimetteva dopo. */
+  const MONO=!!($('mono')||{}).checked;
+  const livella=()=>{ let cambia=true,g=0;
+    while(cambia&&g<4000){ cambia=false; g++;
+      for(const [a,b] of conn){ const ha=H.get(rad[a]), hb=H.get(rad[b]);
+        if(MONO){
+          if(hb>ha){H.set(rad[b],ha);cambia=true;}
+          else if(ha-hb>1){H.set(rad[a],hb+1);cambia=true;}
+        } else {
+          if(ha-hb>1){H.set(rad[a],hb+1);cambia=true;}
+          else if(hb-ha>1){H.set(rad[b],ha+1);cambia=true;}
+        } } } };
+  const scrivi=()=>{ for(let k=0;k<n*m;k++) if(vivo(k)) z[k]=H.get(rad[k]); };
+  // i nodi vivi che toccano una cella di render, che puo' essere un nodo, un
+  // tratto di collegamento o un incrocio
+  const nodiDi=(qx,qy)=>{ const out=new Set();
+    for(const [dx,dy] of [[0,0],[1,0],[0,1],[1,1]]){
+      const i=(qx+dx)>>1, j=(qy+dy)>>1;
+      if(i<0||j<0||i>=n||j>=m) continue;
+      const k=j*n+i; if(vivo(k)) out.add(k);
+    }
+    return out; };
+  return {vivo,rad,H,conn,livella,scrivi,nodiDi};
+}
+
+/* Abbassamenti chiesti a mano cliccando sul blocco che copre. Ogni voce vale
+   un livello per clic sullo stesso blocco. */
+function abbassaAMano(n,m,z,link,reach,mask,pz,voci){
+  if(!voci.length) return 0;
+  const Q=impalcatura(n,m,z,link,reach,mask,pz);
+  let fatte=0;
+  for(const v of voci){
+    const gx=v[0], gy=v[1], quanti=v[4]||1;
+    const gruppi=new Set();
+    for(const k of Q.nodiDi(gx,gy)) gruppi.add(Q.rad[k]);
+    for(const r of gruppi){ Q.H.set(r, Q.H.get(r)-quanti); fatte++; }
+  }
+  if(!fatte) return 0;
+  Q.livella(); Q.scrivi();
+  return fatte;
+}
+
+/* ---------- riparazione mirata ---------- */
+/* Il tetto globale qui sotto risolve l'occlusione spianando tutto il terreno.
+   Quasi sempre non serve: su 150x150 i corridoi della soluzione coperti sono
+   una ventina su ventiduemila celle, e ognuno ha un solo blocco davanti. Qui
+   si abbassa quel blocco e basta.
+
+   Il giro e' misura, correzione, nuova misura: si abbassa l'occlusore di un
+   livello per volta e si ricontrolla, perche' un livello non sempre basta e
+   perche' scoprire una cella puo' far emergere il vicino che stava dietro.
+   Due o tre giri bastano sempre nelle prove fatte.
+
+   Le quote scendono e mai salgono, quindi la cosa termina da sola. Dopo ogni
+   abbassamento si rimette il passo fra corridoi collegati a non piu' di un
+   livello, sempre scendendo: senza quello comparirebbero gradini doppi,
+   cioe' muri in mezzo alla strada. Le piazzole si muovono in blocco o il
+   loro pavimento smette di essere piano. */
+function ripara(n,m,z,link,reach,mask,pz,solNodi,tutto){
+  const Q=impalcatura(n,m,z,link,reach,mask,pz);
+  const {vivo,rad,H,conn}=Q;
+  // quali celle di render guardare: i nodi e i tratti che li uniscono
+  const dentro=k=>tutto?vivo(k):solNodi.has(k);
+  const guarda=new Set();
+  for(let k=0;k<n*m;k++) if(vivo(k)&&dentro(k)) guarda.add((2*(k%n))+','+(2*((k/n)|0)));
+  for(const [a,b] of conn){ if(!dentro(a)||!dentro(b)) continue;
+    guarda.add(((a%n)+(b%n))+','+(((a/n)|0)+((b/n)|0))); }
+  const GIRI=8;
+  let restano=0;
+  for(let giro=0;giro<GIRI;giro++){
+    Q.scrivi();
+    cells=buildCells(n,m,link,z,reach);
+    const r=visibilita(guarda);
+    const tetto=new Map(); restano=0;
+    for(const [k,f] of r.frac){
+      if(f>=PIENA) continue;
+      const cq=cells.get(k); if(cq&&cq.suolo) continue;
+      restano++;
+      const [hx,hy]=k.split(',').map(Number);
+      const hn=(hy>>1)*n+(hx>>1);
+      const hz=vivo(hn)?H.get(rad[hn]):0;
+      for(const qk of (r.occ.get(k)||[])){
+        const [qx,qy]=qk.split(',').map(Number);
+        for(const [dx,dy] of [[0,0],[1,0],[0,1],[1,1]]){
+          const i=(qx+dx)>>1, j=(qy+dy)>>1;
+          if(i>=n||j>=m) continue;
+          const nk=j*n+i; if(!vivo(nk)) continue;
+          const cur=H.get(rad[nk]);
+          if(cur<=hz) continue;                 // non e' lui a coprire
+          const t=Math.max(hz, cur-1);          // giu' di un livello per volta
+          if(!tetto.has(rad[nk])||tetto.get(rad[nk])>t) tetto.set(rad[nk],t);
+        }
+      }
+    }
+    if(!restano || !tetto.size) break;
+    for(const [rk,t] of tetto) if(H.get(rk)>t) H.set(rk,t);
+    Q.livella();
+  }
+  Q.scrivi();
+  return restano;
+}
+
+/* ---------- proiezione ---------- */
+/* Rotazione del piano di terra. In isometrico vale sempre zero e il ramo non
+   viene nemmeno imboccato: girare il piano li' vorrebbe dire rifare ordine di
+   disegno, scelta delle facce visibili e cosciali, perche' tutto quel codice
+   da' per scontato che la camera guardi da +x +y. In pianta invece le quote
+   sono azzerate e non ci sono ne' muri ne' occlusioni, quindi la rotazione e'
+   una pura trasformazione 2D e non tocca nient'altro. */
+let PROT=0;
+const px=(gx,gy)=>{ const a=(gx-gy)*TW/2; if(!PROT) return a;
+  return a*Math.cos(PROT)-((gx+gy)*TH/2)*Math.sin(PROT); };
+const py=(gx,gy,h)=>{ const b=(gx+gy)*TH/2-h*ZS; if(!PROT) return b;
+  return ((gx-gy)*TW/2)*Math.sin(PROT)+b*Math.cos(PROT); };
+// larghezza di un corridoio in pixel schermo, misurata sulla diagonale della cella
+function pathW(){return (SOLW*Math.hypot(TW/2,TH/2)).toFixed(2);}
+function P(gx,gy,h){return px(gx,gy).toFixed(1)+','+py(gx,gy,h).toFixed(1);}
+// poligono di riempimento con verso normalizzato: sottopercorsi di verso opposto
+// si annullerebbero fra loro sotto la regola nonzero, bucando la figura
+function poly(...pts){
+  let a=0;
+  for(let i=0;i<pts.length;i++){
+    const p=pts[i], q=pts[(i+1)%pts.length];
+    a+=px(p[0],p[1])*py(q[0],q[1],q[2])-px(q[0],q[1])*py(p[0],p[1],p[2]);
+  }
+  const o = a<0 ? pts.slice().reverse() : pts;
+  return 'M'+o.map(p=>P(...p)).join(' L')+'Z';
+}
+
+/* ---------- disegno ---------- */
+function render(opt){
+  opt=opt||{};
+  const CTOPB=CTOP, CSUOLO=shade(CWR,0.74);
+  if(!cells) return '';
+  /* Pianta: con la camera a 90 gradi il piano non e' piu' scorciato e i
+     riquadri combaciano, quindi il labirinto si puo' disegnare come una sagoma
+     sola invece che cella per cella. Le quote qui non hanno piu' senso, e con
+     esse muri, scale e occlusioni: si azzera l'altezza livello per tutta la
+     durata del disegno, cosi' anche soluzione e rami cadono sullo stesso
+     piano. Nell'isometrico questo ramo non viene mai imboccato. */
+  const ROUND=(+($('round')||{value:0}).value||0)/100;
+  const PLAN = TH>TW-1e-6;   // camera a 90 gradi
+  const ZSsave=ZS; if(PLAN) ZS=0;
+  PROT = PLAN ? (+($('prot')||{value:0}).value||0)*Math.PI/180 : 0;
+  const keys=[...cells.keys()].map(k=>k.split(',').map(Number));
+  keys.sort((a,b)=>(a[0]+a[1])-(b[0]+b[1]) || a[0]-b[0]);
+  const get=(x,y)=>cells.get(x+','+y);
+  // facce verticali: t1/b1 sullo spigolo vicino, t2/b2 su quello lontano
+  /* Il bordo puo' variare fra il lato lontano e quello vicino: si interpola
+     sulla profondita' di schermo, che e' gx+gy. */
+  let sMin=1e9, sMax=-1e9;
+  for(const k of cells.keys()){ const [a,b]=k.split(',').map(Number); const t=a+b;
+    if(t<sMin)sMin=t; if(t>sMax)sMax=t; }
+  /* Il bordo si calcola sui vertici, non sulle celle: due facce vicine
+     condividono lo spigolo, quindi il fondo resta una linea continua e non
+     compaiono gli scalini che facevano affiorare i bordi delle caselle. */
+  const skAt=(vx,vy)=>{ const t=sMax>sMin?(vx+vy-sMin)/(sMax-sMin):1;
+    return SKIRT_F+(SKIRT-SKIRT_F)*Math.max(0,Math.min(1,t)); };
+  const SKv=(c,vx,vy)=>c.sk===undefined?skAt(vx,vy):c.sk;
+  /* Di norma la pancia di un blocco sta sotto al proprio piano di una quota
+     fissa, quindi segue il terreno. La coda d'uscita invece deve posare su una
+     quota assoluta, il piano su cui tutto il modello si appoggia: se dichiara
+     'base', il fondo e' quello e la pancia esce piana comunque sia inclinato
+     il piano di sopra. */
+  const BOT=(c,t,vx,vy)=>c.base!==undefined?c.base:t-SKv(c,vx,vy);
+  const RF=(x,y)=>{const c=get(x,y); if(!c) return null; const nb=get(x+1,y);
+    const t1=c.E,t2=c.S;
+    const b1=nb?Math.min(t1,nb.N):BOT(c,t1,x+1,y), b2=nb?Math.min(t2,nb.W):BOT(c,t2,x+1,y+1);
+    return {t1,t2,b1,b2,open:!nb,drop:(t1>b1||t2>b2)};};
+  const LF=(x,y)=>{const c=get(x,y); if(!c) return null; const nb=get(x,y+1);
+    const t1=c.W,t2=c.S;
+    const b1=nb?Math.min(t1,nb.N):BOT(c,t1,x,y+1), b2=nb?Math.min(t2,nb.E):BOT(c,t2,x+1,y+1);
+    return {t1,t2,b1,b2,open:!nb,drop:(t1>b1||t2>b2)};};
+  const out=[], msk=[], SUF=[], SUL=[], bordi=[];
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  /* Mappa di profondita': quanto un punto e' vicino alla camera, non quanto e'
+     alto. In questa proiezione avvicinarsi vuol dire scendere lungo lo schermo
+     (gx+gy) oppure salire di quota (h): entrambi i termini si misurano in
+     pixel, cosi' il peso relativo segue l'inclinazione scelta. Chiaro = vicino,
+     come si aspettano i ControlNet depth. */
+  const LWF=(+($('lwf')||{value:0}).value||0)/10;
+  const S3 = NSTEP>0 && !!(($('st3d')||{}).checked);
+  // tinta diagnostica: solo a schermo, mai nelle esportazioni
+  const GRID = !!(($('grid')||{}).checked), GN=4;   // sedici riquadri per cella
+  const CGRID='#bcbcbc', WGRID=Math.max(0.45,LW*0.62);
+  const MARK = opt.screen && !!(($('mnasc')||{}).checked) && VIS ? VIS.frac : null;
+  const dep=(gx,gy,h)=>(gx+gy)*TH/2 + h*ZS;
+  const track=(gx,gy,h)=>{const X=px(gx,gy),Y=py(gx,gy,h);
+    if(X<x0)x0=X; if(X>x1)x1=X; if(Y<y0)y0=Y; if(Y>y1)y1=Y;};
+
+  if(PLAN){
+    /* Il contorno si ricava dagli spigoli di cella che non hanno una cella
+       dall'altra parte, presi girando sempre nello stesso verso attorno alla
+       cella: incatenandoli coda-testa vengono fuori anelli chiusi, quello
+       esterno e quelli dei vuoti interni, e la regola pari-dispari li riempie
+       giusti senza dover distinguere buchi e sagoma. */
+    /* In pianta il labirinto e' fatto dai soli corridoi: includere la massa
+       dei muri pieni darebbe un rombo compatto senza disegno dentro. */
+    const vuoto=(x,y)=>{const q=cells.get(x+','+y); return !q||q.suolo;};
+    const has=(x,y)=>!vuoto(x,y);
+    const byStart=new Map();
+    for(const [x,y] of keys){
+      if(vuoto(x,y)) continue;
+      const e=[];
+      if(!has(x,y-1)) e.push([[x,y],[x+1,y]]);
+      if(!has(x+1,y)) e.push([[x+1,y],[x+1,y+1]]);
+      if(!has(x,y+1)) e.push([[x+1,y+1],[x,y+1]]);
+      if(!has(x-1,y)) e.push([[x,y+1],[x,y]]);
+      for(const q of e){ const k=q[0].join(',');
+        if(!byStart.has(k)) byStart.set(k,[]); byStart.get(k).push(q); }
+      for(const [vx,vy] of [[x,y],[x+1,y],[x+1,y+1],[x,y+1]]) track(vx,vy,0);
+    }
+    const anelli=[]; const usati=new Set();
+    for(const [k,arr] of byStart) for(const e0 of arr){
+      if(usati.has(e0)) continue;
+      const anello=[]; let e=e0;
+      while(e && !usati.has(e)){
+        usati.add(e); anello.push(e[0]);
+        const cand=byStart.get(e[1].join(','))||[];
+        e=cand.find(q=>!usati.has(q));
+      }
+      if(anello.length>2) anelli.push(anello);
+    }
+    // arrotondamento: ogni vertice si accorcia di r sui due lati e si raccorda
+    // con una quadratica che ha il vertice come controllo. A uno il taglio
+    // arriva a meta' lato, i raccordi si toccano e i corridoi diventano tubi.
+    const f=q=>P(q[0],q[1],0);
+    const arrotonda=pts=>{
+      const n=pts.length, A=[], B=[];
+      for(let i=0;i<n;i++){
+        const p=pts[(i-1+n)%n], v=pts[i], w=pts[(i+1)%n];
+        const ix=v[0]-p[0], iy=v[1]-p[1], ox=w[0]-v[0], oy=w[1]-v[1];
+        const li=Math.hypot(ix,iy)||1, lo=Math.hypot(ox,oy)||1;
+        const r=ROUND*0.5*Math.min(li,lo);
+        A.push([v[0]-ix*r/li, v[1]-iy*r/li]);
+        B.push([v[0]+ox*r/lo, v[1]+oy*r/lo]);
+      }
+      let d=`M${f(A[0])} Q${f(pts[0])} ${f(B[0])}`;
+      for(let i=1;i<n;i++) d+=` L${f(A[i])} Q${f(pts[i])} ${f(B[i])}`;
+      return d+' Z';
+    };
+    const sagoma=anelli.map(arrotonda).join(' ');
+    let gl=[];
+    if(GRID) for(const [gx,gy] of keys){
+      const c=get(gx,gy); if(c.suolo) continue;
+      for(let g=1;g<GN;g++){ const t=g/GN;
+        gl.push(`M${P(gx+t,gy,0)} L${P(gx+t,gy+1,0)}`);
+        gl.push(`M${P(gx,gy+t,0)} L${P(gx+1,gy+t,0)}`); }
+    }
+    const lw = opt.floorOnly ? LWF : LW;
+    out.push(`<path d="${sagoma}" fill="${CTOP}" fill-rule="evenodd"`
+      +(lw>0?` stroke="#000" stroke-width="${lw}" stroke-linejoin="round"`:'')+`/>`);
+    if(gl.length) out.push(`<defs><clipPath id="pianta" clip-rule="evenodd"><path d="${sagoma}"/></clipPath></defs>`
+      +`<g clip-path="url(#pianta)"><path d="${gl.join(' ')}" fill="none" stroke="${CGRID}"
+        stroke-width="${WGRID}" stroke-linecap="round"/></g>`);
+  } else
+  for(const [gx,gy] of keys){
+    bordi.push([out.length, gx+gy]);   // da qui in poi si disegna questa banda
+    const c=get(gx,gy);
+    const cN=[gx,gy,c.N], cE=[gx+1,gy,c.E], cS=[gx+1,gy+1,c.S], cW=[gx,gy+1,c.W];
+    [cN,cE,cS,cW].forEach(p=>track(p[0],p[1],p[2]));
+
+    // vicini
+    const nT=get(gx,gy-1), nR=get(gx+1,gy), nB=get(gx,gy+1), nL=get(gx-1,gy);
+
+    // discese facce visibili
+    const rf=RF(gx,gy), lf=LF(gx,gy);
+    const rDrop=rf.drop, lDrop=lf.drop;
+    const bE=rf.b1, bS1=rf.b2, bW=lf.b1, bS2=lf.b2;
+    if(rDrop) track(gx+1,gy,bE), track(gx+1,gy+1,bS1);
+    if(lDrop) track(gx,gy+1,bW), track(gx+1,gy+1,bS2);
+
+    /* Scalinata vera: la rampa diventa pedate orizzontali e alzate verticali.
+       Il parametro t corre dallo spigolo lontano (N) a quello vicino (S), quindi
+       t crescente vuol dire piu' vicino alla camera: emettendo i pezzi in ordine
+       di t il gradino davanti copre quello dietro senza bisogno di ordinamenti.
+       La pedata k sta a quota z0+dz*k/n su [k/n,(k+1)/n], l'alzata la chiude:
+       il primo gradino combacia col vicino a monte, l'ultima alzata cade esatta
+       sul confine di cella, quindi due celle di una stessa scalinata si saldano
+       da sole e i gradini restano di altezza uniforme lungo tutta la rampa. */
+    let ST=null;
+    if(c.ramp && S3){
+      const z0=c.N, z1=c.S, dz=z1-z0;
+      /* Qui il conteggio non segue la larghezza sullo schermo ma il dislivello:
+         il cursore dice quanti gradini vale un livello, quindi l'alzata e' alta
+         uguale su tutta la mappa e una rampa che scende poco fa un gradino solo.
+         E' la differenza fra una scala e un tratteggio su un piano inclinato. */
+      /* Tetto al numero di gradini. Ne' la pedata ne' l'alzata devono scendere
+         sotto un paio di volte lo spessore del tratto, altrimenti le linee si
+         toccano e la scala torna a essere un tratteggio. Se il cursore ne
+         chiede piu' di cosi' vince il tetto: la scala diventa ripida, con
+         gradini pochi e alti, che e' quello che succede davvero quando si
+         scende molto in poco spazio. */
+      const gap=Math.max(2,2*LW);
+      const nmax=Math.max(1,Math.floor(Math.min(TH/2, ZS*Math.abs(dz))/gap));
+      const nst=Math.max(1,Math.min(nmax,Math.round(Math.abs(dz)*(NSTEP+1))));
+      // A = spigolo lontano dalla camera, B = spigolo vicino, cioe' quello col muro
+      const A = c.ax==='x' ? (t,h)=>[gx+t,gy,h]   : (t,h)=>[gx,gy+t,h];
+      const B = c.ax==='x' ? (t,h)=>[gx+t,gy+1,h] : (t,h)=>[gx+1,gy+t,h];
+      const mid = c.ax==='x' ? (t,h)=>[gx+t,gy+0.5,h] : (t,h)=>[gx+0.5,gy+t,h];
+      /* L'alzata e' una faccia verticale come i muri, e giace sullo stesso piano
+         di uno dei due: perpendicolare a x per una scala lungo x, quindi prende
+         il colore della faccia destra, e viceversa. Il cosciale sta sul piano
+         opposto e prende l'altro. */
+      const cRis = c.ax==='x' ? CWR : CWL;
+      const pieces=[], top=[B(0,z0)];
+      for(let k=0;k<nst;k++){
+        const t0=k/nst, t1=(k+1)/nst, h0=z0+dz*k/nst, h1=z0+dz*(k+1)/nst;
+        const P0=A(t0,h0), P1=A(t1,h0), Q1=B(t1,h0), Q0=B(t0,h0);
+        const R0=A(t1,h1), R1=B(t1,h1);
+        pieces.push({f:poly(P0,P1,Q1,Q0), col:CTOP,
+          l:[`M${P(...P0)} L${P(...P1)}`,`M${P(...Q0)} L${P(...Q1)}`],
+          d:dep(...mid((t0+t1)/2,h0))});
+        pieces.push({f:poly(P1,R0,R1,Q1), col:cRis,
+          l:[`M${P(...P1)} L${P(...Q1)}`,`M${P(...R0)} L${P(...R1)}`,
+             `M${P(...P1)} L${P(...R0)}`,`M${P(...Q1)} L${P(...R1)}`],
+          d:dep(...mid(t1,(h0+h1)/2))});
+        top.push(Q1,R1);
+        [P0,P1,Q0,Q1,R0,R1].forEach(q=>track(q[0],q[1],q[2]));
+      }
+      /* Fianco lontano. Le facce che guardano via dalla camera qui non si
+         disegnano mai, ma su una scalinata quel lato e' una sega e fra un dente
+         e l'altro si vedrebbe lo sfondo. Se di la' non c'e' nessuna cella, la
+         scala prende un cosciale: una lastra verticale il cui bordo superiore
+         e' la retta che tocca tutti i gradini per di sopra. I denti restano,
+         ma dietro c'e' materia invece di vuoto. La retta va alzata di
+         un'alzata quando la scala scende avvicinandosi, altrimenti passerebbe
+         sotto le pedate invece che sopra. */
+      const oltre = c.ax==='x' ? get(gx,gy-1) : get(gx-1,gy);
+      let far=null;
+      if(!oltre){
+        const sh = dz<0 ? -dz/nst : 0;
+        const T0=A(0,z0+sh), T1=A(1,z1+sh);
+        const B0=A(0,BOT(c,z0+sh,T0[0],T0[1])), B1=A(1,BOT(c,z1+sh,T1[0],T1[1]));
+        // senza contorno: e' una massa di riempimento che chiude i vuoti fra i
+        // denti, non un elemento a se' da far notare
+        far={f:poly(T0,T1,B1,B0), l:[],
+          d:dep((T0[0]+B1[0])/2,(T0[1]+B1[1])/2,(B0[2]+B1[2]+z0+z1)/4)};
+        [T0,T1,B0,B1].forEach(q=>track(q[0],q[1],q[2]));
+      }
+      /* La quadrettatura su una scalinata non puo' essere una griglia piana:
+         le linee nel senso della salita devono salire di gradino in gradino
+         come il profilo del fianco, solo prese a meta' della larghezza. Quelle
+         di traverso ci sono gia', sono gli spigoli dei gradini. */
+      let griglia=[];
+      if(GRID){
+        const W = c.ax==='x' ? (t,w,h)=>[gx+t,gy+w,h] : (t,w,h)=>[gx+w,gy+t,h];
+        for(let g=1;g<GN;g++){ const w=g/GN, pts=[W(0,w,z0)];
+          for(let k=0;k<nst;k++){ const t1=(k+1)/nst;
+            pts.push(W(t1,w,z0+dz*k/nst), W(t1,w,z0+dz*(k+1)/nst)); }
+          griglia.push('M'+pts.map(q=>P(...q)).join(' L')); }
+      }
+      ST={pieces, top, far, griglia, wall:c.ax==='x'?CWL:CWR,
+        prof:'M'+top.map(q=>P(...q)).join(' L')};
+    }
+
+    // riempimenti (servono anche a nascondere cio' che sta dietro)
+    const FT=[poly(cN,cE,cS,cW)], FR=[], FL=[];
+    /* Il fianco parallelo alla rampa e' l'unico che cambia: il suo bordo
+       superiore deve seguire il profilo a gradini, non piu' la diagonale.
+       L'altro fianco taglia la rampa di traverso e resta piano. */
+    const stW = ST && c.ax==='y' ? ST.top : null;   // scala lungo y -> muro destro
+    const stL = ST && c.ax==='x' ? ST.top : null;   // scala lungo x -> muro sinistro
+    if(rDrop) FR.push(poly(...(stW||[[gx+1,gy,c.E],[gx+1,gy+1,c.S]]),[gx+1,gy+1,bS1],[gx+1,gy,bE]));
+    if(lDrop) FL.push(poly(...(stL||[[gx,gy+1,c.W],[gx+1,gy+1,c.S]]),[gx+1,gy+1,bS2],[gx,gy+1,bW]));
+
+    // bordi del piano: se c'è discontinuità, o all'attacco di una scala
+    const L=[];
+    const seg=(a,b)=>L.push(`M${P(...a)} L${P(...b)}`);
+    const brk=(nb)=>!nb||nb.ramp!==c.ramp;   // inizio/fine scala: sempre marcato
+    // giunzione fra due celle della stessa scalinata: le quote combaciano, quindi
+    // nessuna delle regole sotto disegnerebbe nulla, ma li' c'e' un gradino vero.
+    // Lo traccia la cella piu' vicina alla camera, cosi' non viene coperto.
+    if(c.ramp){
+      if(c.ax==='x' && nL && nL.ramp && nL.ax==='x') seg(cW,cN);
+      if(c.ax==='y' && nT && nT.ramp && nT.ax==='y') seg(cN,cE);
+    }
+    // con la scalinata in rilievo i due lati paralleli alla pendenza non sono
+    // piu' segmenti dritti: li traccia il profilo a gradini, qui vanno saltati
+    const noX = !!ST && c.ax==='x', noY = !!ST && c.ax==='y';
+    if(!noX && (brk(nT) || nT.W!==c.N || nT.S!==c.E)) seg(cN,cE);
+    if(!noY && (brk(nR) || nR.N!==c.E || nR.W!==c.S)) seg(cE,cS);
+    if(!noX && (brk(nB) || nB.N!==c.W || nB.E!==c.S)) seg(cS,cW);
+    if(!noY && (brk(nL) || nL.E!==c.N || nL.S!==c.W)) seg(cW,cN);
+    // il profilo del fianco vicino va ridisegnato dopo il muro, che lo coprirebbe
+    if(ST) L.push(ST.prof);
+
+    /* Spigoli verticali: appartengono ai muri, quindi nell'esportazione del
+       solo calpestio non vanno tracciati. Il resto di L, cioe' il profilo dei
+       piani e i gradini delle rampe, resta. */
+    const segV=opt.floorOnly ? (()=>{}) : seg;
+    /* Dove lo spigolo verticale viene soppresso perche' le due facce sono
+       complanari e continue, resta pero' la cucitura dei due riempimenti: due
+       bordi coperti a meta' dall'antialiasing non fanno un bordo pieno, e sui
+       muri alti si vede una riga chiara ogni cella. La si copre proprio li',
+       con un tratto del colore del muro. Non puo' mangiare nessuna linea nera
+       perche' in quel punto, per costruzione, la linea nera non c'e'. */
+    const CU=[], CV=[];
+    const cuc=(A,a,b)=>A.push(`M${P(...a)} L${P(...b)}`);
+    if(rDrop){
+      const a=RF(gx,gy-1), b=RF(gx,gy+1);
+      if(c.E>bE){ if(!(a&&a.drop&&a.t2===c.E&&a.b2===bE)) segV([gx+1,gy,c.E],[gx+1,gy,bE]);
+        else cuc(CU,[gx+1,gy,c.E],[gx+1,gy,bE]); }
+      if(c.S>bS1){ if(!(b&&b.drop&&b.t1===c.S&&b.b1===bS1)) segV([gx+1,gy+1,c.S],[gx+1,gy+1,bS1]);
+        else cuc(CU,[gx+1,gy+1,c.S],[gx+1,gy+1,bS1]); }
+      if(rf.open) segV([gx+1,gy,bE],[gx+1,gy+1,bS1]);
+    }
+    if(lDrop){
+      const a=LF(gx-1,gy), b=LF(gx+1,gy);
+      if(c.W>bW){ if(!(a&&a.drop&&a.t2===c.W&&a.b2===bW)) segV([gx,gy+1,c.W],[gx,gy+1,bW]);
+        else cuc(CV,[gx,gy+1,c.W],[gx,gy+1,bW]); }
+      if(c.S>bS2){ if(!(b&&b.drop&&b.t1===c.S&&b.b1===bS2)) segV([gx+1,gy+1,c.S],[gx+1,gy+1,bS2]);
+        else cuc(CV,[gx+1,gy+1,c.S],[gx+1,gy+1,bS2]); }
+      if(lf.open) segV([gx,gy+1,bW],[gx+1,gy+1,bS2]);
+    }
+    const CUC = opt.floorOnly ? '' :
+      (CU.length?`<path d="${CU.join(' ')}" fill="none" stroke="${CWR}" stroke-width="1.4"/>`:'')
+     +(CV.length?`<path d="${CV.join(' ')}" fill="none" stroke="${CWL}" stroke-width="1.4"/>`:'');
+
+    // gradini abbozzati: linee trasversali sul piano inclinato,
+    // spaziatura costante in pixel, quindi il numero varia con la rampa
+    // ...ma solo dove la rampa e' rimasta un piano inclinato: con la scalinata
+    // in rilievo queste linee seguirebbero la diagonale invece dei gradini, e
+    // si vedrebbero attraversare le pedate e sbordare oltre il fianco
+    if(c.ramp && NSTEP>0 && !ST){
+      const a = c.ax==='x' ? [cN,cE,cW,cS] : [cN,cW,cE,cS];   // [fondo1,cima1,fondo2,cima2]
+      const A0=[px(a[0][0],a[0][1]),py(a[0][0],a[0][1],a[0][2])];
+      const A1=[px(a[1][0],a[1][1]),py(a[1][0],a[1][1],a[1][2])];
+      const A2=[px(a[2][0],a[2][1]),py(a[2][0],a[2][1],a[2][2])];
+      const dx=A2[0]-A0[0], dy=A2[1]-A0[1], dl=Math.hypot(dx,dy)||1;
+      const wide=Math.abs((A1[0]-A0[0])*dy-(A1[1]-A0[1])*dx)/dl;  // larghezza perpendicolare
+      const ref=TW*(TH+ZS)/Math.hypot(TW,TH);                     // rampa in discesa = riferimento
+      const up = c.ax==='x' ? (c.E>c.N) : (c.W>c.N);              // sale avvicinandosi
+      const ns=Math.max(0,Math.min(NSTEP*3,Math.round(wide*(NSTEP+1)/ref*(up?UPB:1))-1));
+      for(let i=1;i<=ns;i++){
+        const t=i/(ns+1);
+        const p1=[a[0][0]+(a[1][0]-a[0][0])*t, a[0][1]+(a[1][1]-a[0][1])*t, a[0][2]+(a[1][2]-a[0][2])*t];
+        const p2=[a[2][0]+(a[3][0]-a[2][0])*t, a[2][1]+(a[3][1]-a[2][1])*t, a[2][2]+(a[3][2]-a[2][2])*t];
+        seg(p1,p2);
+      }
+    }
+
+    // con la scalinata il piano non e' piu' un poligono solo: sono pedate e
+    // alzate, ognuna col suo riempimento e il suo contorno, in ordine di
+    // profondita'. Emetterle separate e' cio' che le rende leggibili: se i
+    // contorni uscissero tutti insieme alla fine, le linee dei gradini dietro
+    // affiorerebbero sopra quelli davanti.
+    const FTd = ST ? ST.pieces.map(q=>q.f) : FT;
+    // quadrettatura: sulle celle senza scalinata basta interpolare le quote dei
+    // quattro spigoli, il piano di calpestio e' bilineare per costruzione
+    let GD='';
+    if(GRID && !c.suolo){
+      let gl=[];
+      if(ST) gl=ST.griglia;
+      else{
+        const hq=(u,v)=>c.N*(1-u)*(1-v)+c.E*u*(1-v)+c.S*u*v+c.W*(1-u)*v;
+        for(let g=1;g<GN;g++){ const f=g/GN;
+          gl.push(`M${P(gx+f,gy,hq(f,0))} L${P(gx+f,gy+1,hq(f,1))}`);
+          gl.push(`M${P(gx,gy+f,hq(0,f))} L${P(gx+1,gy+f,hq(1,f))}`); }
+      }
+      if(gl.length) GD=`<path d="${gl.join(' ')}" fill="none" stroke="${CGRID}"
+        stroke-width="${WGRID}" stroke-linecap="round"/>`;
+    }
+    if(opt.floorOnly && c.suolo){
+      // il suolo non e' superficie calpestabile, quindi niente contenuto.
+      // Nella maschera invece c'e', ed e' nero: copre cio' che gli sta dietro.
+      const via=[`<path fill="#000" d="${FT.join(' ')}"/>`];
+      if(FR.length) via.push(`<path fill="#000" d="${FR.join(' ')}"/>`);
+      if(FL.length) via.push(`<path fill="#000" d="${FL.join(' ')}"/>`);
+      msk.push(via.join(''));
+    } else if(opt.floorOnly){
+      /* Il piano di calpestio con gli stessi colori della vista normale, e
+         soprattutto con le stesse parti nascoste. Prima i muri qui non si
+         disegnavano affatto, quindi affioravano corridoi che nella vista
+         normale stanno dietro a un blocco: sovrapposte, quelle differenze
+         sembravano trasparenze. Adesso muri e cosciali finiscono in una
+         maschera, nello stesso ordine di profondita' del disegno vero, e
+         ritagliano via cio' che coprono. Nessuna approssimazione: la maschera
+         e' il disegno normale con i camminamenti in bianco e i muri in nero. */
+      const LL = ST ? L.concat(...ST.pieces.map(q=>q.l)) : L;
+      out.push((ST ? ST.pieces.map(q=>
+          `<path fill="${q.col}" stroke="${q.col}" stroke-width="0.4" d="${q.f}"/>`).join('')
+        : `<path fill="${CTOP}" stroke="${CTOP}" stroke-width="0.4" d="${FT.join(' ')}"/>`)
+        +GD
+        +(LWF>0 && LL.length ? `<path d="${LL.join(' ')}" fill="none" stroke="#000"
+          stroke-width="${LWF}" stroke-linecap="round" stroke-linejoin="round"/>` : ''));
+      const via=[];
+      if(ST && ST.far) via.push(`<path fill="#000" d="${ST.far.f}"/>`);
+      via.push(`<path fill="#fff" stroke="#fff" stroke-width="0.4" d="${FTd.join(' ')}"/>`);
+      if(FR.length) via.push(`<path fill="#000" d="${FR.join(' ')}"/>`);
+      if(FL.length) via.push(`<path fill="#000" d="${FL.join(' ')}"/>`);
+      msk.push(via.join(''));
+    } else if(c.suolo){
+      /* Tutto il suolo in un percorso solo. Emettere un riquadro per cella
+         lasciava fra l'uno e l'altro la riga chiara dell'antialiasing: due
+         bordi coperti a meta' non fanno un bordo pieno, e il pavimento
+         risultava quadrettato. Unendoli il rasterizzatore calcola la copertura
+         sull'intera figura e la cucitura non esiste. Si puo' fare solo qui
+         perche' il suolo e' tutto alla stessa quota, e' il piano piu' basso e
+         non ha mai nulla da mostrare fra un riquadro e l'altro. */
+      SUF.push(...FT); SUL.push(...L);
+    } else { const f=MARK?MARK.get(gx+','+gy):undefined;
+      const CTOP = (f!==undefined&&f!==null&&f<0.35) ? '#e8674f' : (f!==undefined&&f!==null&&f<0.8 ? '#f0c46a' : CTOPB);
+      out.push((ST ? (ST.far?`<path fill="${ST.wall}" stroke="${ST.wall}" stroke-width="0.4" d="${ST.far.f}"/>`:'')
+        + ST.pieces.map(q=>
+        `<path fill="${q.col}" stroke="${q.col}" stroke-width="0.4" d="${q.f}"/><path d="${q.l.join(' ')}"/>`).join('')
+        : `<path fill="${CTOP}" stroke="${CTOP}" stroke-width="0.4" d="${FT.join(' ')}"/>`)
+      +GD
+      +(FR.length?`<path fill="${CWR}" stroke="${CWR}" stroke-width="0.4" d="${FR.join(' ')}"/>`:'')
+      +(FL.length?`<path fill="${CWL}" stroke="${CWL}" stroke-width="0.4" d="${FL.join(' ')}"/>`:'')
+      +CUC+`<path d="${L.join(' ')}"/>`); }
+  }
+
+  if(SUF.length) out.unshift(`<path fill="${CSUOLO}" stroke="${CSUOLO}" stroke-width="0.4" d="${SUF.join(' ')}"/>`
+    +(SUL.length?`<path d="${SUL.join(' ')}"/>`:''));
+
+  /* Rami, soluzione ed etichette servono a guardare il labirinto mentre lo si
+     costruisce. Nei file entrano solo dal pulsante che li nomina: ogni
+     pulsante scarica quello che c'e' scritto sopra e nient'altro, comunque
+     siano lasciate le caselle sullo schermo. */
+  let brs='';
+  if((opt.brOnly || (opt.screen && !opt.solOnly && document.getElementById('br').checked)) && branches){
+    brs=branches.map(b=>{
+      const d=b.paths.map(pt=>'M'+pt.map(q=>P(q[0]+0.5,q[1]+0.5,q[2])).join(' L')).join(' ');
+      return `<path d="${d}" fill="none" stroke="${b.color}" stroke-width="${pathW()}"
+        stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>`;
+    }).join('');
+  }
+
+  let sol='';
+  if((opt.solOnly || (opt.screen && !opt.brOnly && document.getElementById('sol').checked)) && solution){
+    const pts=solution.map(([gx,gy,h])=>P(gx+0.5,gy+0.5,h)).join(' L');
+    const extra=(solExtra||[]).map(pt=>'M'+pt.map(q=>P(q[0]+0.5,q[1]+0.5,q[2])).join(' L')).join(' ');
+    sol=`<path d="M${pts} ${extra}" fill="none" stroke="#d0342c" stroke-width="${pathW()}"
+      stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>`;
+  }
+
+  // etichette
+  let lb='';
+  if(opt.screen && !opt.solOnly && !opt.brOnly && document.getElementById('lab').checked && startEnd){
+    /* Bollini proporzionali alla cella, non al disegno: prima il raggio aveva
+       un minimo fisso e su un labirinto piccolo il pallino era piu' largo del
+       corridoio che doveva indicare. Semitrasparenti, cosi' si vede sotto
+       dove comincia e dove finisce. */
+    const TINTA={START:'#1a7f37',END:'#0f6ab4',TAPPA:'#b8860b'};
+    const rr=TW*0.34;
+    for(const [txt,gx,gy,h] of startEnd){
+      const X=px(gx+.5,gy+.5), Y=py(gx+.5,gy+.5,h), col=TINTA[txt]||'#000';
+      lb+=`<g opacity="0.7"><circle cx="${X.toFixed(1)}" cy="${Y.toFixed(1)}" r="${rr.toFixed(1)}"
+        fill="${col}" stroke="#fff" stroke-width="${(rr*0.28).toFixed(1)}"/>
+        <circle cx="${X.toFixed(1)}" cy="${Y.toFixed(1)}" r="${(rr*0.34).toFixed(1)}"
+        fill="#fff"/></g>`;
+    }
+  }
+
+  ZS=ZSsave; PROT=0;
+  const pad=40;
+  bounds={x:x0-pad,y:y0-pad-30,w:(x1-x0)+pad*2,h:(y1-y0)+pad*2+30};
+  /* Formato foglio: la tela viene allargata, mai stretta, fino al rapporto
+     richiesto, e il disegno resta al centro. Allargare e non ritagliare e' la
+     scelta giusta per costruzione: qualunque labirinto ci sta dentro comunque
+     sia fatto, e tutte le esportazioni restano sovrapponibili perche' partono
+     tutte da questi stessi bounds. */
+  /* Il margine allarga la tela attorno al disegno; va messo prima del vincolo
+     di formato, altrimenti il formato lo mangerebbe da un lato solo. */
+  const mg=(+($('marg')||{value:0}).value||0)/100;
+  if(mg>0){ const f=1/(1-2*mg), cx=bounds.x+bounds.w/2, cy=bounds.y+bounds.h/2;
+    bounds.w*=f; bounds.h*=f; bounds.x=cx-bounds.w/2; bounds.y=cy-bounds.h/2; }
+  const rap=+($('foglio')||{value:0}).value||0;
+  if(rap>0){
+    const r=bounds.w/bounds.h;
+    if(r<rap){ const w=bounds.h*rap; bounds.x-=(w-bounds.w)/2; bounds.w=w; }
+    else if(r>rap){ const h=bounds.w/rap; bounds.y-=(h-bounds.h)/2; bounds.h=h; }
+  }
+  /* ---------- traccia del terreno ----------
+     Una grana orientata come il piano di terra, da dare in pasto al modello
+     grafico che disegnera' lo sfondo. Il punto non e' decorare: e' dire qual
+     e' l'inclinazione dell'isometrico senza tracciare una sola linea.
+
+     Non invento un angolo: deformo il rumore con la stessa matrice che
+     proietta il piano a quota zero, quindi la grana cade per costruzione sugli
+     assi del terreno e resta d'accordo col labirinto qualunque sia la camera.
+
+     La direzione la porta l'anisotropia, cioe' una frequenza diversa sui due
+     assi: un rumore isotropo esce a nuvole e non dice nulla. Una passata sola
+     da' una direzione, due passate con gli assi scambiati danno il piano.
+
+     E' un filtro, non geometria: un elemento invece di migliaia di tratti,
+     quindi il file non cresce. */
+  let TER='';
+  const TEXI=(+($('terr')||{value:0}).value||0)/100;
+  /* Dove ci va: anteprima a schermo e PNG su fondo bianco, piu' la sua uscita
+     dedicata. Mai nel PNG trasparente, che serve a sovrapporre il solo
+     labirinto, ne' nelle uscite tecniche. */
+  const TERok = TEXI>0 && (opt.bg || opt.screen || opt.terrOnly)
+    && !opt.floorOnly && !opt.solOnly && !opt.brOnly;
+  if(TERok){
+    const G=Math.max(2,+($('terrg')||{value:7}).value||7);
+    const due=!!(($('terrx')||{}).checked);
+    /* In pianta il piano e' girato, e la grana deve girare con lui: si compone
+       la rotazione con la matrice del terreno invece di trattare i due casi
+       separati. */
+    const pr = PLAN ? (+($('prot')||{value:0}).value||0)*Math.PI/180 : 0;
+    const co=Math.cos(pr), si2=Math.sin(pr);
+    // dal rettangolo di tela all'intervallo sul piano: serve l'inversa della proiezione
+    const iu=(X,Y)=>{ const x=X*co+Y*si2, y=-X*si2+Y*co;
+      return [ (x/(TW/2)+y/(TH/2))/2, (y/(TH/2)-x/(TW/2))/2 ]; };
+    const cs=[[bounds.x,bounds.y],[bounds.x+bounds.w,bounds.y],
+              [bounds.x,bounds.y+bounds.h],[bounds.x+bounds.w,bounds.y+bounds.h]].map(q=>iu(q[0],q[1]));
+    const u0=Math.min(...cs.map(c=>c[0]))-1, u1=Math.max(...cs.map(c=>c[0]))+1;
+    const v0=Math.min(...cs.map(c=>c[1]))-1, v1=Math.max(...cs.map(c=>c[1]))+1;
+    const F=(TW/2)/G, K=0.14, sd=(+($('seed')||{value:1}).value||1)&0xffff;
+    const op1=TEXI*0.9, op2=op1*0.75;
+    const filtro=(id,bf,op,se)=>`<filter id="${id}" x="-2%" y="-2%" width="104%" height="104%"
+      color-interpolation-filters="sRGB" filterUnits="objectBoundingBox">
+      <feTurbulence type="fractalNoise" baseFrequency="${bf}" numOctaves="3" seed="${se}"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${op.toFixed(3)} 0 0 0 ${(-op*0.45).toFixed(3)}"/>
+      </filter>`;
+    const R=`x="${u0.toFixed(2)}" y="${v0.toFixed(2)}" width="${(u1-u0).toFixed(2)}" height="${(v1-v0).toFixed(2)}"`;
+    const MAT=`matrix(${(TW/2*co-TH/2*si2).toFixed(3)} ${(TW/2*si2+TH/2*co).toFixed(3)} `
+      +`${(-TW/2*co-TH/2*si2).toFixed(3)} ${(-TW/2*si2+TH/2*co).toFixed(3)} 0 0)`;
+    TER=`<defs>${filtro('tA',`${F.toFixed(3)} ${(F*K).toFixed(3)}`,op1,sd)}`
+      +(due?filtro('tB',`${(F*K).toFixed(3)} ${F.toFixed(3)}`,op2,(sd+911)&0xffff):'')+`</defs>`
+      +`<g id="terreno-g" transform="${MAT}"><rect ${R} fill="#000" filter="url(#tA)"/>`
+      +(due?`<rect ${R} fill="#000" filter="url(#tB)"/>`:'')+`</g>`;
+  }
+
+  /* Il disegno isometrico si costruisce dal fondo verso la camera, una
+     diagonale per volta: e' l'ordine del painter's algorithm, quindi e' gia'
+     quello in cui le celle stanno in out. Spezzandolo per gx+gy si ottiene
+     un'animazione di costruzione che non costa niente, perche' il disegno e'
+     gia' fatto e l'occlusione resta giusta da sola: l'ordine nel documento
+     non cambia, si aggiunge solo un pezzo per volta. */
+  let bande=null;
+  if(opt.bande && !PLAN && !opt.floorOnly && !opt.solOnly && !opt.brOnly && !opt.terrOnly){
+    const off = SUF.length?1:0;        // la massa del suolo e' finita in testa
+    const m=new Map();
+    for(let b=0;b<bordi.length;b++){
+      const i0=bordi[b][0]+off;
+      const i1=(b+1<bordi.length ? bordi[b+1][0]+off : out.length);
+      if(i1<=i0) continue;
+      const k=bordi[b][1];
+      m.set(k,(m.get(k)||'')+out.slice(i0,i1).join(''));
+    }
+    const liste=[...m.entries()].sort((a,b)=>a[0]-b[0]).map(e=>e[1]);
+    if(off && liste.length) liste[0]=out[0]+liste[0];
+    bande={
+      apri:`<g fill="none" stroke="#000" stroke-width="${LW}" stroke-linecap="round" stroke-linejoin="round">`,
+      liste,
+      coda:`${brs}${sol}${lb}${TERok?TER:''}`
+    };
+  }
+
+  return {
+    bande,
+    body: opt.terrOnly ? TER
+      : opt.solOnly ? sol : opt.brOnly ? brs
+      : PLAN ? `<g>${out.join('')}</g>`+(opt.floorOnly?'':`
+${brs}${sol}${lb}${TERok?TER:''}`)
+      : opt.floorOnly ? `<defs><mask id="cam" maskUnits="userSpaceOnUse"
+          x="${bounds.x}" y="${bounds.y}" width="${bounds.w}" height="${bounds.h}">
+        <rect x="${bounds.x}" y="${bounds.y}" width="${bounds.w}" height="${bounds.h}" fill="#000"/>
+        ${msk.join('')}</mask></defs><g mask="url(#cam)">${out.join('')}</g>`
+      : `<g fill="none" stroke="#000" stroke-width="${LW}" stroke-linecap="round" stroke-linejoin="round">${out.join('')}</g>
+${brs}${sol}${lb}${TERok?TER:''}`, bounds};
+}
+
+/* ---------- soluzione ---------- */
+let mainNodes=null;
+function solvePath(n,m,par,z,end){
+  const path=[];
+  let c=end;
+  while(c!==-1){path.push(c);c=par[c];}
+  path.reverse();
+  mainNodes=new Set(path);
+  const out=[];
+  for(let k=0;k<path.length;k++){
+    const i=path[k]%n, j=(path[k]/n)|0;
+    out.push([2*i,2*j,z[path[k]]]);
+    if(k<path.length-1){
+      const ni=path[k+1]%n, nj=(path[k+1]/n)|0;
+      out.push([i+ni, j+nj, (z[path[k]]+z[path[k+1]])/2]);
+    }
+  }
+  return out;
+}
+
+/* ---------- rami secondari ---------- */
+// ogni biforcazione dalla soluzione apre un ramo; tutta la sua discendenza
+// prende lo stesso colore. Colori riusati solo fra rami lontani fra loro.
+// niente rosso: e' riservato alla soluzione
+/* Niente tinte vicine al rosso: il percorso corretto deve restare l'unica
+   linea rossa del disegno. Fuori quindi il magenta, il mattone e l'arancio
+   caldo, dentro blu, verdi, viola freddi e ocra. */
+const PAL=['#1f7a8c','#2e8b4a','#0f6ab4','#5a3fa0','#8a6d1f','#00897b',
+           '#4a6fd0','#3d7d2e','#6b5bd0','#177f6e','#356fa0','#7a7a1f'];
+function buildBranches(n,m,par,z,mainSet){
+  const N=n*m, kids=Array.from({length:N},()=>[]);
+  for(let k=0;k<N;k++) if(par[k]>=0) kids[par[k]].push(k);
+  const branches=[];
+  for(const c of mainSet){                       // nodi del percorso corretto
+    for(const k of kids[c]){
+      if(mainSet.has(k)) continue;               // prosegue la soluzione
+      const segs=[], nodes=[];
+      const st=[[c,k]];                          // arco soluzione -> ramo
+      while(st.length){
+        const [a,b]=st.pop();
+        segs.push([a,b]); nodes.push(b);
+        for(const g of kids[b]) st.push([b,g]);
+      }
+      let cx=0,cy=0;
+      for(const q of nodes){ cx+=q%n; cy+=(q/n)|0; }
+      branches.push({segs,size:nodes.length,x:cx/nodes.length,y:cy/nodes.length});
+    }
+  }
+  // assegna i colori: per ogni ramo prende quello piu' lontano dai gia' usati vicini
+  branches.sort((a,b)=>b.size-a.size);
+  const done=[];
+  for(const br of branches){
+    let best=0,bestD=-1;
+    for(let ci=0;ci<PAL.length;ci++){
+      let d=1e9;
+      for(const o of done) if(o.col===ci)
+        d=Math.min(d,Math.hypot(o.x-br.x,o.y-br.y));
+      if(d>bestD){bestD=d;best=ci;}
+    }
+    br.col=best; done.push(br);
+  }
+  // converte in polilinee sulla griglia di render
+  return branches.map(br=>({color:PAL[br.col], paths:br.segs.map(([a,b])=>{
+    const ai=a%n, aj=(a/n)|0, bi=b%n, bj=(b/n)|0;
+    return [[2*ai,2*aj,z[a]],[ai+bi,aj+bj,(z[a]+z[b])/2],[2*bi,2*bj,z[b]]];
+  })}));
+}
+
+/* ---------- pipeline ---------- */
+function ends(n,m,a,b,mask){                 // ingresso sul bordo lontano, uscita su quello vicino
+  const S=pickEnd(mask,n,m,a,true), E=pickEnd(mask,n,m,b,false);
+  // la coda esce dal lato libero: verso +x se non c'e' nulla a destra, altrimenti verso +y
+  const free=(i,j)=>!mask||((i<0||i>=n||j<0||j>=m)||!mask[j*n+i]);
+  const dir = free(E[0]+1,E[1]) ? 'x' : free(E[0],E[1]+1) ? 'y' : null;
+  return {S,E,dir};
+}
+/* ---------- ritaglio dritto ---------- */
+/* L'isometria proietta una griglia rettangolare in un rombo: su un A4 restano
+   quattro angoli vuoti grandi quanto meta' foglio. Per avere un'impronta
+   rettangolare senza toccare la proiezione (girare il piano in isometrico
+   vorrebbe dire rifare ordine di disegno e facce visibili) si ritaglia la
+   griglia: si tiene solo cio' che cade dentro il piu' grande rettangolo delle
+   proporzioni del foglio inscritto nel rombo.
+
+   Il rettangolo massimo si trova in forma chiusa. Il rombo e' |x|/a+|y|/b<=1,
+   il rettangolo centrato di semilati w,h tocca i lati quando w/a+h/b=1. Se si
+   impone anche il rapporto, resta una sola soluzione. Il rilievo pero' sporge
+   sopra il piano di terra di un'altezza che non dipende dal ritaglio: entra
+   nel conto come termine noto, cosi' il rapporto risulta giusto sul disegno
+   finito e non sul solo pavimento. */
+function mascheraDritta(n,m,rap){
+  const PIANTA = TH>TW-1e-6;
+  const ZSs=ZS, PRs=PROT;
+  if(PIANTA){ ZS=0; PROT=(+($('prot')||{value:0}).value||0)*Math.PI/180; }
+  try{
+    const X=new Float64Array(n*m), Y=new Float64Array(n*m);
+    for(let j=0;j<m;j++)for(let i=0;i<n;i++){ const k=j*n+i;
+      X[k]=px(2*i+0.5,2*j+0.5); Y[k]=py(2*i+0.5,2*j+0.5,0); }
+    let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+    for(let k=0;k<n*m;k++){ if(X[k]<x0)x0=X[k]; if(X[k]>x1)x1=X[k];
+      if(Y[k]<y0)y0=Y[k]; if(Y[k]>y1)y1=Y[k]; }
+    const a=(x1-x0)/2, b=(y1-y0)/2, cx=(x0+x1)/2, cy=(y0+y1)/2;
+    if(!(a>0&&b>0)) return null;
+    const r = rap>0 ? rap : 1;
+    /* Fra il rettangolo dei centri cella e il disegno finito ci sono termini
+       fissi: mezzo tile per lato, il margine dell'inquadratura, in verticale
+       tutto il rilievo che sporge sopra il piano di terra piu' il bordo sotto,
+       e la coda d'uscita, che spunta da un angolo solo e quindi pesa meta'. */
+    const coda = ($('tail').checked && !PIANTA) ? (SKIRT+2) : 0;
+    const dx = TW/2 + 40 + coda*TW/4;
+    const dy = (PIANTA ? 0 : ZS*(MAXZ + SKIRT)/2) + TH/2 + 55 + coda*TH/4;
+    const off = PIANTA ? 0 : ZS*(MAXZ - SKIRT)/4;   // il rilievo alza il disegno
+    /* La forma chiusa qui non basta: la griglia e' discreta e vicino agli
+       spigoli del rettangolo puo' non esserci nessun nodo, quindi l'ingombro
+       vero e' piu' stretto di quello calcolato, tanto piu' quanto piu' la
+       griglia e' grossolana. Si misura invece di prevedere. Alzando il
+       semilato verticale il disegno si allunga e si stringe, quindi il
+       rapporto cala in modo monotono: una bisezione lo centra sempre. */
+    const prova=(h)=>{
+      const w=Math.max(1, a*(1-h/b));
+      let mx=0, my=0, quante=0;
+      for(let k=0;k<n*m;k++){
+        if(Math.abs(X[k]-cx)<=w && Math.abs(Y[k]-cy+off)<=h){
+          quante++;
+          const ex=Math.abs(X[k]-cx), ey=Math.abs(Y[k]-cy+off);
+          if(ex>mx)mx=ex; if(ey>my)my=ey;
+        }
+      }
+      return {w,h,quante,rap:(mx+dx)/(my+dy)};
+    };
+    /* Il semilato minimo non scende sotto mezza cella: piu' sotto la striscia
+       non contiene nessun centro e il ritaglio uscirebbe vuoto. Su griglie
+       molto piccole il rapporto chiesto puo' essere irraggiungibile: in quel
+       caso si tiene l'estremo piu' vicino invece di non ritagliare affatto. */
+    let lo=Math.max(TH*0.6, b*0.02), hi=b;
+    if(lo>=hi) lo=hi*0.5;
+    if(prova(lo).rap<r) hi=lo;
+    else if(prova(hi).rap>r) lo=hi;
+    else for(let t=0;t<24;t++){ const mid=(lo+hi)/2; if(prova(mid).rap>r) lo=mid; else hi=mid; }
+    let best=prova((lo+hi)/2);
+    for(let t=0;t<12 && best.quante===0;t++) best=prova(Math.min(b, best.h*1.6+TH));
+    const M=new Uint8Array(n*m);
+    for(let j=0;j<m;j++)for(let i=0;i<n;i++){ const k=j*n+i;
+      if(Math.abs(X[k]-cx)<=best.w && Math.abs(Y[k]-cy+off)<=best.h) M[k]=1; }
+    return best.quante>0 ? M : null;
+  } finally { ZS=ZSs; PROT=PRs; }
+}
+
+/* ---------- cortili ---------- */
+/* Il labirinto perfetto riempie tutta la griglia: ogni nodo viene visitato,
+   quindi fra due corridoi c'e' sempre e solo una cella di stacco e il disegno
+   esce a passo costante. I cortili sono il contrario: rettangoli di nodi tolti
+   dal gioco prima di scavare, cosi' i corridoi ci passano intorno e quello che
+   avanza resta aperto.
+
+   Due vincoli, controllati prima di accettare un cortile invece che corretti
+   dopo. Il cortile pretende un anello di nodi vivi tutto attorno: cosi' due
+   cortili non possono mai toccarsi, fra loro resta sempre un corridoio, e
+   nessuno arriva a filo della sagoma, quindi il contorno esterno resta intero
+   e ingresso e uscita continuano a scorrervi sopra. E quel che resta vivo deve
+   restare connesso, altrimenti il labirinto si spezzerebbe e la componente
+   piu' piccola sparirebbe senza dirlo. */
+function cortili(n,m,mask,R,quante,lato){
+  const M=Uint8Array.from(mask);
+  const dentro=(i,j)=>i>=0&&i<n&&j>=0&&j<m;
+  const connesso=(A)=>{
+    let s=-1, tot=0;
+    for(let k=0;k<n*m;k++) if(A[k]){ tot++; if(s<0)s=k; }
+    if(s<0) return false;
+    const vis=new Uint8Array(n*m); const st=[s]; vis[s]=1; let c=1;
+    while(st.length){ const k=st.pop(), i=k%n, j=(k/n)|0;
+      for(const [di,dj] of [[1,0],[-1,0],[0,1],[0,-1]]){
+        const a=i+di, b=j+dj; if(!dentro(a,b)) continue;
+        const q=b*n+a; if(A[q]&&!vis[q]){ vis[q]=1; c++; st.push(q); } } }
+    return c===tot;
+  };
+  let fatti=0;
+  for(let prova=0; prova<quante*60 && fatti<quante; prova++){
+    const w=1+Math.floor(R()*lato), h=1+Math.floor(R()*lato);
+    if(n-w-2<1 || m-h-2<1) break;                     // griglia troppo piccola
+    const i0=1+Math.floor(R()*(n-w-1)), j0=1+Math.floor(R()*(m-h-1));
+    if(i0+w>n-1 || j0+h>m-1) continue;
+    let ok=true;
+    for(let j=j0-1;j<=j0+h && ok;j++)for(let i=i0-1;i<=i0+w;i++){
+      if(!dentro(i,j) || !M[j*n+i]){ ok=false; break; }  // dentro e anello: tutto vivo
+    }
+    if(!ok) continue;
+    const q=Uint8Array.from(M);
+    for(let j=j0;j<j0+h;j++)for(let i=i0;i<i0+w;i++) q[j*n+i]=0;
+    if(!connesso(q)) continue;
+    M.set(q); fatti++;
+  }
+  return {mask:M, fatti};
+}
+
+/* ---------- punti piazzati a mano ---------- */
+/* Partenza, arrivo e tappe si scelgono cliccando sul disegno. Sono coordinate
+   di nodo, non di schermo, quindi sopravvivono a rigenerazioni, cambi di
+   sagoma e cambi di camera. Se un punto finisce fuori dalla sagoma o fuori
+   griglia viene riagganciato al nodo valido piu' vicino invece che perso.
+   Lasciati vuoti, partenza e arrivo tornano ai cursori. */
+/* I punti piazzati a mano si ricordano anche su che griglia sono stati messi.
+   Cambiando colonne o righe vanno riportati in proporzione, altrimenti un
+   punto al centro di un 50x50 si ritrova nel quarto in alto a sinistra di un
+   100x100. La misura di riferimento resta quella del piazzamento e non viene
+   riscritta a ogni ridimensionamento: scalando sempre dall'originale, venti
+   passi di cursore non accumulano venti arrotondamenti. */
+let PT={S:null,E:null,W:[]};     // come piazzati: [i,j,colonne,righe]
+/* Blocchi che l'utente ha chiesto di abbassare cliccandoci sopra, nel formato
+   [gx,gy,colonne,righe,livelli]: coordinate della griglia di render, perche'
+   un blocco puo' essere un nodo, un tratto di scala o un incrocio. Si portano
+   dietro la misura di allora come i punti, e si riscalano allo stesso modo. */
+let ABB=[];
+let PTC={S:null,E:null,W:[]};    // gli stessi riportati sulla griglia corrente
+const quiOra=()=>[+$('cols').value,+$('rows').value];
+function riscala(p,n,m){
+  if(!p) return null;
+  const n0=p[2]||n, m0=p[3]||m;
+  if(n0===n && m0===m) return [p[0],p[1]];
+  const cl=(v,M)=>Math.max(0,Math.min(M-1,v));
+  return [cl(Math.round((p[0]+0.5)*n/n0-0.5),n), cl(Math.round((p[1]+0.5)*m/m0-0.5),m)];
+}
+let MODO=null;                       // quale punto sta aspettando un clic
+
+function aggancia(p,n,m,mask){
+  if(!p) return null;
+  const buono=(i,j)=> i>=0&&i<n&&j>=0&&j<m && (!mask||mask[j*n+i]);
+  if(buono(p[0],p[1])) return [p[0],p[1]];
+  let best=null, bd=1e9;
+  for(let j=0;j<m;j++)for(let i=0;i<n;i++){
+    if(!buono(i,j)) continue;
+    const d=(i-p[0])*(i-p[0])+(j-p[1])*(j-p[1]);
+    if(d<bd){ bd=d; best=[i,j]; }
+  }
+  return best;
+}
+
+/* Dal clic alla cella: un punto sullo schermo tocca piu' celle a quote diverse,
+   quindi si prova dalla piu' vicina alla camera all'indietro e si tiene la
+   prima il cui piano di calpestio contiene il punto. E' lo stesso test del
+   contatore dei corridoi nascosti, percorso al contrario. */
+function cellaAlPunto(X,Y){
+  if(!cells) return null;
+  /* In pianta il disegno viene fatto con le quote azzerate e il piano ruotato,
+     e alla fine del render quell'assetto viene ripristinato: senza rimetterlo
+     anche qui si cercherebbe la cella in una proiezione diversa da quella che
+     l'utente sta guardando, e il clic cadrebbe altrove. */
+  const PIANTA = TH>TW-1e-6;
+  const ZSs=ZS, PRs=PROT;
+  if(PIANTA){ ZS=0; PROT=(+($('prot')||{value:0}).value||0)*Math.PI/180; }
+  try{
+  const kk=[...cells.keys()].map(k=>k.split(',').map(Number));
+  kk.sort((a,b)=>(a[0]+a[1])-(b[0]+b[1]) || a[0]-b[0]);
+  const dentro=(pt,pg)=>{ let ok=false;
+    for(let i=0,j=pg.length-1;i<pg.length;j=i++){
+      const a=pg[i], b=pg[j];
+      if((a[1]>pt[1])!==(b[1]>pt[1]) &&
+         pt[0] < (b[0]-a[0])*(pt[1]-a[1])/(b[1]-a[1])+a[0]) ok=!ok;
+    }
+    return ok; };
+  for(let t=kk.length-1;t>=0;t--){
+    const [gx,gy]=kk[t], c=cells.get(gx+','+gy);
+    const q=[[px(gx,gy),py(gx,gy,c.N)],[px(gx+1,gy),py(gx+1,gy,c.E)],
+             [px(gx+1,gy+1),py(gx+1,gy+1,c.S)],[px(gx,gy+1),py(gx,gy+1,c.W)]];
+    if(dentro([X,Y],q)) return [Math.round(gx/2),Math.round(gy/2)];
+  }
+  return null;
+  } finally { ZS=ZSs; PROT=PRs; }
+}
+
+/* Gli abbassamenti riportati sulla griglia di adesso: li usano sia il calcolo
+   delle quote sia l'evidenziazione sullo schermo, e devono leggere gli stessi. */
+function abbCorrente(){
+  const n=+cols.value, m=+rows.value;
+  return ABB.map(v=>{ const r=riscala([v[0],v[1],2*v[2],2*v[3]],2*n,2*m);
+    return [r[0],r[1],0,0,v[4]]; });
+}
+
+/* Segna sullo schermo i blocchi abbassati a mano. Si aggiunge al disegno
+   gia' fatto invece di rifarlo: su una griglia grande un ridisegno costa
+   secondi, e questo deve apparire subito. Non finisce nei PNG, che passano
+   da svgString e non da qui. */
+function segnaAbbassati(extra){
+  if(filmRaf) return;                  // i segni arrivano a costruzione finita
+  const cam=stage.querySelector('#cam'); if(!cam) return;
+  cam.querySelector('#abbmark')?.remove();
+  const voci=(ABB.length?abbCorrente():[]).map(v=>[v[0],v[1]]);
+  if(extra) voci.push([extra[0],extra[1]]);
+  if(!voci.length) return;
+  /* Si segnano i corridoi che scendono davvero, non la sola cella cliccata:
+     cliccando su un tratto di collegamento quello e' una striscia sottile e
+     il segno sarebbe invisibile, mentre a muoversi sono i nodi che tocca. */
+  const quali=new Set();
+  for(const [gx,gy] of voci){
+    quali.add(gx+','+gy);
+    for(const [dx,dy] of [[0,0],[1,0],[0,1],[1,1]])
+      quali.add((2*((gx+dx)>>1))+','+(2*((gy+dy)>>1)));
+  }
+  let d='';
+  for(const k of quali){
+    const c=cells&&cells.get(k); if(!c||c.suolo) continue;
+    const [gx,gy]=k.split(',').map(Number);
+    const q=[[gx,gy,c.N],[gx+1,gy,c.E],[gx+1,gy+1,c.S],[gx,gy+1,c.W]]
+      .map(([x,y,h])=>px(x,y).toFixed(1)+','+py(x,y,h).toFixed(1));
+    d+='M'+q.join('L')+'Z';
+  }
+  if(!d) return;
+  const g=document.createElementNS('http://www.w3.org/2000/svg','g');
+  g.setAttribute('id','abbmark');
+  g.innerHTML=`<path d="${d}" fill="#7fb069" fill-opacity="0.62" stroke="#2f5a1c" stroke-width="${(TW*0.11).toFixed(2)}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  cam.appendChild(g);
+}
+
+/* Come cellaAlPunto, ma guarda il volume invece del solo piano di calpestio:
+   cliccando su un muro si vuole quel blocco li', non il corridoio che si
+   intravede dietro. Torna la cella di render, che e' quella da abbassare. */
+function bloccoAlPunto(X,Y){
+  if(!cells) return null;
+  const PIANTA = TH>TW-1e-6;
+  const ZSs=ZS, PRs=PROT;
+  if(PIANTA){ ZS=0; PROT=(+($('prot')||{value:0}).value||0)*Math.PI/180; }
+  try{
+    let best=null, bs=-1e9;
+    for(const [k,c] of cells){
+      const [gx,gy]=k.split(',').map(Number);
+      const s=gx+gy; if(s<=bs) continue;          // ne ho gia' uno piu' vicino
+      for(const f of facceCella(gx,gy,c)) if(dentroPoligono([X,Y],f)){ best=[gx,gy]; bs=s; break; }
+    }
+    return best;
+  } finally { ZS=ZSs; PROT=PRs; }
+}
+
+/* noDraw serve alla ricerca del seed, che genera e basta senza disegnare.
+   Attenzione a chi la aggancia a un evento: passare l'ascoltatore nudo le
+   consegna l'oggetto Evento, sempre vero, e la tela resta indietro. */
+function generate(noDraw){
+  const n=+cols.value, m=+rows.value, maxZ=+lev.value; MAXZ=maxZ;
+  /* Il cursore va da 0 a 100 ma il parametro vero satura: fra 0.7 e 1 sta
+     quasi tutta la differenza percepita, mentre sotto 0.5 cambia poco. La
+     potenza 0.4 raddrizza la curva, cosi' ogni tacca del cursore vale
+     all'incirca lo stesso pezzo di tortuosita'. */
+  const R=rng(+seed.value), newest=Math.pow((+algo.value)/100,0.4);
+  const descent=+desc.value/100;
+  MAXRUN=+maxrun.value; SOLW=+solw.value/100; setTilt(+tilt.value); ZS=+zstep.value; SKIRT=+skirt.value; SKIRT_F=+skirt2.value; NSTEP=+steps.value; LW=+lw.value/10; UPB=+upb.value/10;
+  CTOP=$('ctop').value; CWR=$('cwall').value; CWL=shade(CWR,0.86);
+  let mask=null, note='';
+  /* La sagoma caricata e il ritaglio dritto si sommano: si tiene solo cio' che
+     sta dentro a entrambi. */
+  let MSK=MASK;
+  if($('dritto').checked){
+    const D=mascheraDritta(n,m,+($('foglio')||{value:0}).value||0);
+    if(D){
+      if(MSK && MSK.length===n*m){ const C=new Uint8Array(n*m);
+        for(let k=0;k<n*m;k++) C[k]=(MSK[k]&&D[k])?1:0; MSK=C; }
+      else MSK=D;
+    }
+  }
+  if(MSK && MSK.length===n*m){
+    const lc=largestComponent(MSK,n,m);
+    mask=lc.mask;
+    if(!mask){ hud.textContent='Maschera vuota: nessuna cella'; return; }
+    if(lc.dropped) note=' \u00b7 '+lc.dropped+' celle scartate';
+  }
+  /* La sagoma prima dei cortili: serve al suolo, che e' il basamento di tutto
+     il modello e non deve avere buchi dove ci sono i cortili. */
+  const foot = mask ? Uint8Array.from(mask) : new Uint8Array(n*m).fill(1);
+  const NCOR=+$('cort').value;
+  let notaCo='';
+  if(NCOR>0){
+    const cr=cortili(n,m,mask||foot,R,NCOR,+$('cortm').value);
+    mask=cr.mask;
+    if(cr.fatti<NCOR) notaCo=' \u00b7 cortili '+cr.fatti+'/'+NCOR;
+    else notaCo=' \u00b7 cortili '+cr.fatti;
+  }
+  const ep=ends(n,m,+$('ein').value/100,+$('eout').value/100,mask);
+  /* I punti piazzati a mano vincono sui cursori, uno per uno: si puo' fissare
+     solo l'arrivo e lasciare la partenza automatica. Ogni punto viene prima
+     riagganciato alla sagoma corrente. */
+  PTC.S=aggancia(riscala(PT.S,n,m),n,m,mask); PTC.E=aggancia(riscala(PT.E,n,m),n,m,mask);
+  const Sp=PTC.S||ep.S, Epp=PTC.E||ep.E;
+  const si=Sp[1]*n+Sp[0], ei=Epp[1]*n+Epp[0];
+  let notaWp='';
+  const wpMode=$('wpmode').value;
+  PTC.W=PT.W.map(p=>aggancia(riscala(p,n,m),n,m,mask)).filter(Boolean);
+  ptTesto();   // le coordinate mostrate sono quelle sulla griglia di adesso
+  const visti=new Set([si,ei]);
+  const WP=[];
+  for(const p of PTC.W){ const k=p[1]*n+p[0];
+    if(!visti.has(k)){ visti.add(k); WP.push(k); } }
+  let spn=null;
+  if(WP.length && wpMode==='path'){
+    spn=spina(n,m,R,mask,[si,...WP,ei],newest);
+    if(!spn) notaWp=' \u00b7 tappe non collegabili: percorso libero';
+  }
+  const {par,link,reach}=buildMaze(n,m,R,newest,si,mask,spn);
+  // percorso corretto in celle, gia' noto dai genitori: serve a tenere le
+  // piazzole fuori dalla strada quando l'opzione e' spenta
+  const perc=new Set(); { let c=ei; while(c!==-1){ perc.add(c); c=par[c]; } }
+  const pz=piazzole(n,m,par,link,mask,R,+$('pzn').value,+$('pzs').value,$('pzp').checked?null:perc);
+  LINK=link; PZ=pz.lista||[];
+  const z=assignZ(n,m,par,maxZ,descent,R,$('mono').checked,si,pz.gruppo);
+  /* Tetto al dislivello fra corridoi vicini sullo schermo. Non e' una
+     correzione a posteriori delle celle nascoste, che non funzionerebbe: le
+     quote nascono da una passeggiata sull'albero, e toccarne una obbliga a
+     muovere tutto il sottoalbero, spostando una regione larga e creando
+     altrove le occlusioni che toglie qui. Questo invece rende il problema
+     impossibile: se due vicini non differiscono mai di piu' di K livelli, un
+     blocco copre al massimo K volte la copertura per livello della cella
+     dietro, e sotto il 65% non basta mai a nasconderla.
+
+     E' un rilassamento monotono: a ogni passo una quota scende, la somma cala
+     ed e' limitata sotto, quindi termina da solo. Le piazzole vanno trattate
+     come un blocco unico, altrimenti il loro pavimento smette di essere piano:
+     provato, su dodici piazzole quattro si storcevano. */
+  const DMAX=+$('dmax').value;
+  if(DMAX>0){
+    const Q=impalcatura(n,m,z,link,reach,mask,pz);
+    const {vivo,rad,H}=Q;
+    /* Due vincoli alternati. Il primo e' il tetto vero e proprio, fra vicini
+       sullo schermo. Al secondo pensa livella, che tiene a un livello il passo
+       fra corridoi collegati: senza, da 2 in su il tetto stesso apriva gradini
+       doppi, cioe' muretti in mezzo alla strada (misurati: nove su un 60x60 a
+       dislivello 2). Si scende e basta, quindi la cosa termina lo stesso. */
+    let cambia=true, giri=0;
+    while(cambia && giri<400){ cambia=false; giri++;
+      for(let j=0;j<m;j++)for(let i=0;i<n;i++){
+        const a=j*n+i; if(!vivo(a)) continue;
+        for(const [di,dj] of [[1,0],[-1,0],[0,1],[0,-1]]){
+          const x=i+di, y=j+dj; if(x<0||x>=n||y<0||y>=m) continue;
+          const b=y*n+x; if(!vivo(b) || rad[a]===rad[b]) continue;
+          const ha=H.get(rad[a]), hb=H.get(rad[b]);
+          if(ha-hb>DMAX){ H.set(rad[a], hb+DMAX); cambia=true; }
+        }
+      }
+      Q.livella();
+    }
+    Q.scrivi();
+  }
+  /* Nodi della soluzione, gli stessi che piu' avanti diventano la riga rossa:
+     il percorso principale, le deviazioni verso le tappe fuori strada e le
+     piazzole che il percorso tocca. Si possono sapere gia' adesso perche'
+     dipendono solo dai genitori, non dalle quote. */
+  /* Prima gli abbassamenti chiesti a mano, poi la riparazione automatica:
+     cosi' la misura automatica vede gia' il terreno corretto e non rifa' il
+     lavoro, o lo completa dove serve. */
+  ABB=ABB.filter(v=>v[4]>0);
+  if(ABB.length) abbassaAMano(n,m,z,link,reach,mask,pz,abbCorrente());
+  const RIP=$('ripara').value;
+  let RIP_RESTA=0;
+  if(RIP!=='no'){
+    const solNodi=new Set(perc);
+    if(wpMode==='branch') for(const wi of WP){ if(solNodi.has(wi)) continue;
+      const su=[]; let c=wi;
+      while(c!==-1 && !solNodi.has(c)){ su.push(c); c=par[c]; }
+      if(c!==-1) su.forEach(k=>solNodi.add(k)); }
+    for(const cs of pz.lista) if(cs.some(k=>solNodi.has(k))) cs.forEach(k=>solNodi.add(k));
+    RIP_RESTA=ripara(n,m,z,link,reach,mask,pz,solNodi,RIP==='tutto');
+  }
+  cells=buildCells(n,m,link,z,reach);
+  /* Suolo: il basamento del modello, alla stessa quota su cui scende la scala
+     d'uscita, cioe' un bordo sotto ai corridoi piu' bassi. Riempie tutto quel
+     che resta dentro la sagoma originale, cortili compresi.
+
+     Non e' solo un fondale. Essendo una cella a tutti gli effetti, i muri dei
+     corridoi che gli stanno accanto smettono di fermarsi a mezz'aria dopo lo
+     spessore del bordo e scendono fino a terra da soli: lo fa gia' la regola
+     che prende il minimo fra la propria quota e quella del vicino. E' quello
+     che fa leggere il disegno come un edificio. */
+  if($('suolo').checked){
+    const q=-SKIRT;
+    for(let y=0;y<=2*(m-1);y++)for(let x=0;x<=2*(n-1);x++){
+      if(cells.has(x+','+y)) continue;
+      const i=x>>1, j=y>>1; let tutti=true;
+      for(let b=0;b<=(y&1);b++)for(let a=0;a<=(x&1);a++){
+        if(i+a>=n||j+b>=m||!foot[(j+b)*n+(i+a)]) tutti=false;
+      }
+      if(!tutti) continue;
+      cells.set(x+','+y,{N:q,E:q,S:q,W:q,ramp:false,suolo:true});
+    }
+    /* Col suolo il modello posa su un piano, quindi ogni faccia esposta scende
+       fin li' invece di fermarsi dopo uno spessore fisso. Senza questo il
+       bordo del suolo pendeva sotto i blocchi vicini e si vedevano spuntare
+       delle zampe lungo il perimetro. Come effetto il fondo diventa piatto e
+       il muro esterno continuo, che e' poi come sta in piedi un edificio.
+       Il Bordo lontano non ha piu' effetto: non c'e' piu' uno spessore da
+       assottigliare, c'e' una quota su cui tutto si appoggia. */
+    for(const c of cells.values()) if(c.base===undefined) c.base=q;
+  }
+  solution=solvePath(n,m,par,z,ei);
+  // in modalita' ramo ogni tappa fuori dal percorso si raggiunge con una
+  // deviazione che entra e torna indietro dalla stessa strada
+  if(wpMode==='branch') for(const wi of WP){ if(mainNodes.has(wi)) continue;
+  {
+    // deviazione: si entra nel ramo fino alla tappa e si torna dalla stessa via
+    const su=[]; let c=wi;
+    while(c!==-1 && !mainNodes.has(c)){ su.push(c); c=par[c]; }
+    if(c!==-1){
+      const cat=[c].concat(su.reverse());        // giunzione -> ... -> tappa
+      const pt=k=>[2*(k%n), 2*((k/n)|0), z[k]];
+      const via=[];
+      for(let t=1;t<cat.length;t++){
+        const a=cat[t-1], b=cat[t];
+        via.push([(a%n)+(b%n), ((a/n)|0)+((b/n)|0), (z[a]+z[b])/2], pt(b));
+      }
+      const g=pt(c);
+      const ritorno=via.slice(0,-1).reverse(); ritorno.push(g);   // chiude sul nodo di giunzione
+      const at=solution.findIndex(q=>q[0]===g[0]&&q[1]===g[1]);
+      if(at>=0){ solution.splice(at+1,0,...via,...ritorno); cat.forEach(k=>mainNodes.add(k)); }
+    }
+  } }
+  solExtra=[];
+  for(const cs of pz.lista){
+    if(!cs.some(k=>mainNodes.has(k))) continue;    // piazzola fuori dal percorso
+    cs.forEach(k=>mainNodes.add(k));               // fa parte della strada buona
+    for(const k of cs){
+      const i=k%n, j=(k/n)|0;
+      for(const [di,dj] of [[1,0],[0,1]]){
+        const ni=i+di, nj=j+dj, q=nj*n+ni;
+        if(!cs.includes(q)) continue;
+        solExtra.push([[2*i,2*j,z[k]],[i+ni,j+nj,(z[k]+z[q])/2],[2*ni,2*nj,z[q]]]);
+      }
+    }
+  }
+  branches=buildBranches(n,m,par,z,mainNodes);
+  let gx=2*Epp[0], gy=2*Epp[1], h=z[ei];
+  /* La coda puo' uscire solo se dall'arrivo c'e' un lato libero verso fuori.
+     Con l'arrivo piazzato a mano dentro al labirinto quel lato non esiste:
+     prima si sarebbe scavata la scalinata sopra celle gia' occupate. */
+  const dirCoda = (()=>{ const i=ei%n, j=(ei/n)|0;
+    const libero=(x,y)=>!mask||((x<0||x>=n||y<0||y>=m)||!mask[y*n+x]);
+    return libero(i+1,j)?'x':libero(i,j+1)?'y':null; })();
+  if($('tail').checked && dirCoda){
+    // scende oltre il labirinto fino al piano d'appoggio, assottigliando il bordo a zero
+    /* Scalinata continua che scende con la stessa pendenza delle rampe del
+       labirinto, un livello per cella, e si ferma sul piano d'appoggio.
+       Prima scendeva mezzo livello per cella e proseguiva sotto la base fino a
+       -SKIRT: lunga il doppio del necessario, e il bordo assottigliato a zero
+       spezzava il muro proprio in fondo. */
+    /* Il fondo dei blocchi sta a -spessore bordo, non a zero: fermarsi a quota
+       zero lasciava la scala sospesa sopra la base del labirinto. Si scende
+       fino la', assottigliando il bordo mentre si scende. */
+    /* Terra e' la quota su cui il modello posa, cioe' un bordo sotto ai
+       corridoi piu' bassi: la scala deve arrivare la', non fermarsi un bordo
+       piu' su su un piedistallo. Tutte le celle della coda dichiarano quella
+       quota come proprio fondo, quindi la pancia esce piana e la scala risulta
+       un cuneo appoggiato a terra. Prima il bordo si assottigliava con una
+       quota di scarto e la coda restava sospesa sopra il piano, che e' quello
+       che la faceva sembrare sprofondata. */
+    const FONDO=-SKIRT;
+    let passo=0;
+    while(h>FONDO && passo<200){
+      passo++;
+      const base=FONDO;
+      if(dirCoda==='y'){
+        cells.set(gx+','+(gy+1),{N:h,E:h,W:h-1,S:h-1,ramp:true,ax:'y',base});
+        solution.push([gx,gy+1,h-0.5]); gy++;
+      }else{
+        cells.set((gx+1)+','+gy,{N:h,W:h,E:h-1,S:h-1,ramp:true,ax:'x',base});
+        solution.push([gx+1,gy,h-0.5]); gx++;
+      }
+      h--;
+      if(h<=FONDO) break;
+      const base2=FONDO;
+      if(dirCoda==='y'){
+        cells.set(gx+','+(gy+1),{N:h,E:h,W:h-1,S:h-1,ramp:true,ax:'y',base:base2});
+        solution.push([gx,gy+1,h-0.5]); gy++;
+      }else{
+        cells.set((gx+1)+','+gy,{N:h,W:h,E:h-1,S:h-1,ramp:true,ax:'x',base:base2});
+        solution.push([gx+1,gy,h-0.5]); gx++;
+      }
+      h--;
+    }
+    // pianerottolo finale: due celle piane fuori dal labirinto, cosi' l'uscita
+    // si vede anche quando e' gia' a quota zero e non serve nessuna scala
+    for(let t=0;t<2;t++){
+      if(dirCoda==='y'){ cells.set(gx+','+(gy+1),{N:h,E:h,S:h,W:h,ramp:false,base:FONDO});
+        solution.push([gx,gy+1,h]); gy++; }
+      else{ cells.set((gx+1)+','+gy,{N:h,E:h,S:h,W:h,ramp:false,base:FONDO});
+        solution.push([gx+1,gy,h]); gx++; }
+    }
+  }
+  startEnd=[['START',2*Sp[0],2*Sp[1],z[si]],['END',gx,gy,h]];
+  for(const wi of WP) startEnd.push(['TAPPA',2*(wi%n),2*((wi/n)|0),z[wi]]);
+  VIS=visibilita();
+  /* L'assetto con cui la riparazione e' stata calcolata. Serve a capire, al
+     prossimo movimento di camera, se c'e' qualcosa da rifare. */
+  RIP_CTX={r:ZS/TH, sk:SKIRT, sk2:SKIRT_F};
+  if(noDraw){ info={n,m,z0:z[si],z1:h,t:cells.size,note:'',stat:null}; return; }
+  draw(true);
+  let vive=0; for(let k=0;k<n*m;k++) if(reach[k]) vive++;
+  const stat=statistiche(n,m,par,mainNodes,vive);
+  const notaPz = (+$('pzn').value && pz.fatte<+$('pzn').value)
+    ? ' \u00b7 piazzole '+pz.fatte+'/'+$('pzn').value : (pz.fatte?' \u00b7 piazzole '+pz.fatte:'');
+  info={n,m,z0:z[si],z1:h,t:cells.size,note:note+notaWp+notaPz+notaCo,stat}; updHud();
+}
+/* Il filtro del terreno costa caro: misurato, un fotogramma di pan con la
+   grana accesa passa da 15 a quasi 600 millisecondi, perche' il rumore viene
+   rasterizzato di nuovo a ogni cambio di trasformazione. Quindi mentre si
+   trascina o si zooma lo si spegne, e lo si riaccende quando la vista sta
+   ferma: si vede dove serve, cioe' da fermi, e non pesa dove darebbe fastidio. */
+let terrOff=false, terrTimer=null;
+function terrPausa(){
+  terrOff=true;
+  const g=stage.querySelector('#terreno-g'); if(g) g.style.display='none';
+  clearTimeout(terrTimer);
+  terrTimer=setTimeout(()=>{ terrOff=false;
+    const q=stage.querySelector('#terreno-g'); if(q) q.style.display=''; },260);
+}
+/* Alzata la mano dall'inquadratura, le rigenerazioni non la toccano piu':
+   senza questo, ogni abbassamento a mano riportava la vista sul centro del
+   labirinto e bisognava ritrovare il punto. A rifare l'inquadratura ci
+   pensano i comandi che cambiano davvero l'ingombro, piu' Adatta alla vista. */
+function rifaiVista(){ baseK=0; ancora=null; }
+/* Costruzione a bande. Il disegno e' gia' pronto e diviso per profondita':
+   l'animazione si limita ad aggiungere un pezzo di documento per volta, quindi
+   gira in tempo reale anche su 200x200 e non ricalcola niente. Soluzione,
+   rami, etichette e grana stanno in un gruppo a parte che compare alla fine. */
+let FILM=false, filmRaf=0, filmBande=null;
+function fermaFilm(completa){
+  if(filmRaf){ cancelAnimationFrame(filmRaf); filmRaf=0; }
+  const g=stage.querySelector('#bande');
+  if(!g||!filmBande) return;
+  const i=+g.dataset.i||0;
+  if(completa!==false && i<filmBande.liste.length){
+    g.insertAdjacentHTML('beforeend', filmBande.liste.slice(i).join(''));
+    g.dataset.i=filmBande.liste.length;
+    const c=stage.querySelector('#coda'); if(c) c.removeAttribute('visibility');
+    segnaAbbassati();
+  }
+}
+function avviaFilm(){
+  const svg=stage.querySelector('svg'); if(!svg||!filmBande) return;
+  const g=svg.querySelector('#bande'), coda=svg.querySelector('#coda');
+  if(!g) return;
+  const N=filmBande.liste.length;
+  if(!N){ if(coda) coda.removeAttribute('visibility'); return; }
+  const T=Math.max(1,+$('bdur').value)*1000, t0=performance.now();
+  const passo=()=>{
+    const p=Math.min(1,(performance.now()-t0)/T);
+    const fino=Math.max(1,Math.round(p*N)), i=+g.dataset.i||0;
+    if(fino>i){ g.insertAdjacentHTML('beforeend', filmBande.liste.slice(i,fino).join('')); g.dataset.i=fino; }
+    if(p<1){ filmRaf=requestAnimationFrame(passo); }
+    else { filmRaf=0; if(coda) coda.removeAttribute('visibility'); segnaAbbassati(); }
+  };
+  filmRaf=requestAnimationFrame(passo);
+}
+function draw(keep){
+  fermaFilm(false);                      // un disegno nuovo chiude quello in corso
+  const film=FILM; FILM=false;
+  const r=render(film?{screen:true,bande:true}:{screen:true}); if(!r) return;
+  stage.querySelector('svg')?.remove();
+  const b=r.bounds;
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('xmlns','http://www.w3.org/2000/svg');
+  svg.setAttribute('viewBox',`${b.x} ${b.y} ${b.w} ${b.h}`);
+  filmBande = film ? r.bande : null;
+  if(filmBande) svg.innerHTML=`<g id="cam">${filmBande.apri}<g id="bande" data-i="0"></g></g>`
+    +`<g id="coda" visibility="hidden">${filmBande.coda}</g></g>`;
+  else svg.innerHTML=`<g id="cam">${r.body}</g>`;
+  stage.insertBefore(svg,hud);
+  if(terrOff){ const g=svg.querySelector('#terreno-g'); if(g) g.style.display='none'; }
+  if(keep && view.k) recenter(); else fitView();
+  if(filmBande) avviaFilm(); else segnaAbbassati();
+}
+function recenter(){                 // stesso zoom, solo riallineato ai nuovi ingombri
+  const svg=stage.querySelector('svg'); if(!svg||!bounds) return;
+  const r=stage.getBoundingClientRect();
+  svg.setAttribute('viewBox',`0 0 ${r.width} ${r.height}`);
+  // zoom invariato: cambiando inclinazione la larghezza non si muove di un pixel.
+  // Ad angoli alti il disegno puo' uscire dalla finestra: c'e' Adatta alla vista.
+  if(!baseK) baseK=Math.min(r.width/bounds.w, r.height/bounds.h)*0.92;
+  view.k=baseK;
+  if(ancora){ view.x=r.width/2-ancora.x*view.k; view.y=r.height/2-ancora.y*view.k; }
+  else {
+    view.x=r.width/2-(bounds.x+bounds.w/2)*view.k;
+    view.y=r.height/2-(bounds.y+bounds.h/2)*view.k;
+  }
+  applyView();
+}
+function segnaAncora(){
+  const r=stage.getBoundingClientRect(); if(!r.width) return;
+  ancora={x:(r.width/2-view.x)/view.k, y:(r.height/2-view.y)/view.k};
+}
+function applyView(){
+  const g=stage.querySelector('#cam'); if(!g) return;
+  g.setAttribute('transform',`translate(${view.x} ${view.y}) scale(${view.k})`);
+}
+function fitView(){
+  const svg=stage.querySelector('svg'); if(!svg||!bounds) return;
+  const r=stage.getBoundingClientRect();
+  svg.setAttribute('viewBox',`0 0 ${r.width} ${r.height}`);
+  const k=Math.min(r.width/bounds.w, r.height/bounds.h)*0.92;
+  view.k=k; baseK=k; ancora=null;      // torna all'inquadratura intera
+  view.x=r.width/2 - (bounds.x+bounds.w/2)*k;
+  view.y=r.height/2 - (bounds.y+bounds.h/2)*k;
+  applyView();
+}
+
+/* ---------- export ---------- */
+function svgString(opt){
+  const r=render(opt), b=r.bounds;
+  const bg = opt.bg ? `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="#fff"/>` : '';
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b.x} ${b.y} ${b.w} ${b.h}" width="${Math.round(b.w)}" height="${Math.round(b.h)}">
+${bg}${r.body}
+</svg>`;
+}
+function dl(blob,name){
+  if(!blob){ hud.textContent='Salvataggio fallito: il browser non ha prodotto il file'; return false; }
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  return true;
+}
+// stessi bounds per tutte le varianti: si sovrappongono pixel su pixel
+const SC=2;
+/* Il canvas del browser ha un tetto: oltre i 268 milioni di pixel (2^28)
+   Chrome lo crea lo stesso ma toBlob restituisce null, e il salvataggio
+   falliva in silenzio. Su 200x200 a doppia risoluzione servivano
+   15842x22404, cioe' 355 milioni: niente file e nessun messaggio.
+   Qui la scala scende quel tanto che basta a starci dentro, e l'avviso in
+   basso dice a che misura e' uscito il file. */
+const MAXPX=2.6e8, MAXLATO=32767;
+const scalaUtile=(w,h)=>Math.min(SC, Math.sqrt(MAXPX/(w*h)), MAXLATO/w, MAXLATO/h);
+function exportPNG(opt,name){
+  const str=svgString(opt), b=bounds;
+  const sc=scalaUtile(b.w,b.h);
+  const W=Math.round(b.w*sc), H=Math.round(b.h*sc);
+  hud.textContent=`Esporto ${W}\u00d7${H}\u2026`;
+  const img=new Image();
+  img.onload=()=>{
+    // un giro di schermo prima di bloccare tutto, se no l'avviso non si vede
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      const cv=document.createElement('canvas');
+      cv.width=W; cv.height=H;
+      const cx=cv.getContext('2d');
+      if(!cx){ hud.textContent=`Esportazione fallita: niente canvas da ${W}\u00d7${H}. Salva in SVG.`; return; }
+      if(opt.bg){cx.fillStyle='#fff';cx.fillRect(0,0,W,H);}
+      cx.drawImage(img,0,0,W,H);
+      cv.toBlob(bl=>{
+        if(!bl){ hud.textContent=`Esportazione fallita: ${Math.round(W*H/1e6)} milioni di pixel sono troppi per il browser. Salva in SVG, oppure scendi con colonne e righe.`; return; }
+        if(dl(bl,name)) hud.textContent=`Salvato ${name} \u00b7 ${W}\u00d7${H} \u00b7 ${(bl.size/1048576).toFixed(1)} MB`
+          +(sc<SC?` \u00b7 scala ridotta a ${sc.toFixed(2)}x per stare nel limite del browser`:'');
+      });
+    }));
+  };
+  img.onerror=()=>hud.textContent='Esportazione fallita: il disegno non si lascia convertire in immagine. Salva in SVG.';
+  img.src='data:image/svg+xml;base64,'+btoa(unescape(encodeURIComponent(str)));
+}
+/* L'SVG non passa dal canvas, quindi non ha nessun tetto di dimensione ed e'
+   anche l'unico formato che resta nitido a qualunque ingrandimento. */
+function exportSVG(){
+  const str=svgString({bg:true});
+  if(dl(new Blob([str],{type:'image/svg+xml;charset=utf-8'}),'stairmaster.svg'))
+    hud.textContent=`Salvato stairmaster.svg \u00b7 ${(str.length/1048576).toFixed(1)} MB \u00b7 vettoriale, nessun limite di risoluzione`;
+}
+
+/* ---------- UI ---------- */
+const $=id=>document.getElementById(id);
+const stage=$('stage'), hud=$('hud');
+const updaters={};
+const sliders={cols:'vC',rows:'vR',lev:'vZ',desc:'vD',tilt:'vI',zstep:'vS',skirt:'vK',skirt2:'vK2',steps:'vG',maxrun:'vM',upb:'vU',lw:'vW',lwf:'vWF',solw:'vP',round:'vAR',marg:'vMG',dmax:'vDM',cort:'vCO',cortm:'vCM',prot:'vPR',algo:'vAL',terr:'vTE',terrg:'vTG',bdur:'vBD',ein:'vEI',eout:'vEO',rot:'vRot',pzn:'vPZ'};
+for(const [id,out] of Object.entries(sliders)){
+  const el=$(id);
+  const LIVE=['tilt','zstep','skirt','skirt2','steps','upb','lw','lwf','solw','round','prot','marg','terr','terrg'];  // solo aspetto
+  const SOLOVALORE=['bdur'];   // cambia solo il numero scritto accanto
+  const upd=()=>{ let v=+el.value;
+    if(id==='desc') v=(v/100).toFixed(2);
+    if(id==='lw'||id==='upb'||id==='lwf') v=(v/10).toFixed(1);
+    if(id==='solw') v=(v/100).toFixed(2);
+    if(id==='tilt') v=v+'\u00b0';
+    if(id==='round') v=v+'%';
+    if(id==='marg') v=v+'%';
+    if(id==='terr') v=v+'%';
+    if(id==='terrg') v=v+'px';
+    if(id==='bdur') v=v+'s';
+    if(id==='prot') v=v+'\u00b0';
+    num.textContent=v; };
+
+  /* Ogni cursore ha accanto due frecce che spostano di un passo: il cursore
+     serve per arrivare vicino, le frecce per la regolazione fine. */
+  const cel=$(out);
+  const num=document.createElement('b');
+  num.className='num';
+  const arr=document.createElement('span');
+  arr.className='arr';
+  const mk=(txt,dir)=>{ const b=document.createElement('button');
+    b.type='button'; b.textContent=txt; b.tabIndex=-1;
+    b.title=(dir>0?'Aumenta':'Diminuisci')+' di un passo';
+    b.addEventListener('click',()=>{
+      const st=+(el.step||1)||1;
+      const v=Math.max(+el.min,Math.min(+el.max,(+el.value)+dir*st));
+      if(v===+el.value) return;
+      el.value=v; upd(); passa();
+    });
+    return b; };
+  arr.appendChild(mk('\u25b2',1)); arr.appendChild(mk('\u25bc',-1));
+  if(cel && cel.parentNode){ cel.parentNode.replaceChild(num,cel); num.id=out;
+    num.insertAdjacentElement('afterend',arr); }
+
+  const vivo=()=>{
+    setTilt(+tilt.value); ZS=+zstep.value; SKIRT=+skirt.value; SKIRT_F=+skirt2.value;
+    NSTEP=+steps.value; LW=+lw.value/10; UPB=+upb.value/10; SOLW=+solw.value/100;
+    if(id==='tilt'){ const off=+$('tilt').value<90; $('round').disabled=off; $('prot').disabled=off; }
+    draw(true); updHud();
+    if(id==='tilt'||id==='zstep'||id==='skirt'||id==='skirt2') ricalcolaVis();
+  };
+  // dopo ogni modifica conclusa: aspetto subito, struttura rigenerata
+  const passa=()=>{
+    if(SOLOVALORE.includes(id)) return;   // parametro del filmato: non ridisegna nulla
+    // il ritaglio dritto e' calcolato sulla proiezione: se cambia la camera va rifatto
+    if((id==='tilt'||id==='zstep'||id==='prot') && $('dritto').checked){ generate(); return; }
+    // il suolo sta a meno lo spessore del bordo, che e' una quota decisa in costruzione
+    if(id==='skirt' && $('suolo').checked){ generate(); return; }
+    /* La riparazione e' calcolata per una camera precisa: quali corridoi sono
+       coperti dipende da inclinazione, altezza livello e spessore del bordo.
+       Muovendo uno di quei cursori dopo aver generato, il lavoro fatto non
+       vale piu': misurato, bastava scendere da 48 a 36 gradi per riportare a
+       17 le celle della soluzione coperte, e alzando l'altezza livello a 143.
+       Le celle tornavano rosse mentre l'avviso diceva che era tutto a posto.
+
+       Rigenerare sempre costerebbe caro sulle griglie grandi, e per niente:
+       alzare la camera non copre nulla di nuovo, lo fa solo abbassarla o
+       alzare le quote. Quindi prima si misura, che e' qualche volta meno
+       caro, e si rigenera solo se la soluzione si e' davvero rotta. Il seed
+       non cambia, quindi il labirinto resta lo stesso: si rifanno le quote. */
+    if($('ripara').value!=='no' && ['tilt','zstep','skirt','skirt2'].includes(id) && RIP_CTX){
+      // assetto nuovo senza disegnare: su una griglia grande il disegno e' la
+      // voce di spesa, e qui si farebbe due volte
+      setTilt(+tilt.value); ZS=+zstep.value; SKIRT=+skirt.value; SKIRT_F=+skirt2.value;
+      if(id==='tilt'){ const off=+$('tilt').value<90; $('round').disabled=off; $('prot').disabled=off; }
+      /* Quanto un blocco arriva a coprire dipende dal rapporto fra l'altezza
+         di un livello e il passo verticale della griglia sullo schermo, piu'
+         da quanto scendono i muri. Se nessuno dei tre e' cresciuto, niente
+         puo' essere diventato nascosto e non c'e' niente da misurare: alzare
+         la camera, che e' il movimento piu' frequente, non costa nulla. */
+      if(ZS/TH<=RIP_CTX.r+1e-9 && SKIRT<=RIP_CTX.sk && SKIRT_F<=RIP_CTX.sk2){
+        draw(true); updHud(); ricalcolaVis(); return;
+      }
+      clearTimeout(visTimer);
+      VIS=visibilita(); updHud();
+      if(VIS.sol>0||VIS.parz>0) generate(); else draw(true);
+      return;
+    }
+    if(LIVE.includes(id)){ vivo(); return; }
+    if(id==='rot'){ if(MASKSRC) loadMaskImage(MASKSRC); return; }
+    if((id==='cols'||id==='rows') && MASKSRC){ rifaiVista(); loadMaskImage(MASKSRC); return; }
+    if(['cols','rows','marg'].includes(id)) rifaiVista();
+    generate();
+  };
+
+  upd(); updaters[id]=upd;
+  el.addEventListener('input',()=>{ upd(); if(LIVE.includes(id)){ terrPausa(); vivo(); } });
+  el.addEventListener('change',passa);
+}
+['sol','lab','br','st3d','mnasc','terrx'].forEach(id=>$(id).addEventListener('change',()=>draw(true)));
+$('mono').addEventListener('change',()=>generate());
+$('suolo').addEventListener('change',()=>generate());
+$('dritto').addEventListener('change',()=>{rifaiVista();generate();});
+$('foglio').addEventListener('change',()=>{ if($('dritto').checked){rifaiVista();generate();} });
+$('tail').addEventListener('change',()=>generate());
+['wpmode','pzs','pzp'].forEach(i=>$(i).addEventListener('change',()=>generate()));
+$('foglio').addEventListener('change',()=>{draw(); });
+['ctop','cwall'].forEach(i=>$(i).addEventListener('input',()=>{
+  CTOP=$('ctop').value; CWR=$('cwall').value; CWL=shade(CWR,0.86); draw(true);}));
+$('seed').addEventListener('change',()=>generate());
+/* Cercare un seed con la soluzione libera serve solo finche' la soluzione non
+   si ripara da sola: con la riparazione attiva ogni seed va bene, e provarne
+   quaranta vorrebbe dire quaranta generazioni per niente. */
+const syncCerca=()=>{ const off=$('ripara').value!=='no'; const c=$('cerca'), p=c.parentElement;
+  c.disabled=off; if(!p) return;
+  p.style.opacity=off?0.4:1;
+  p.title=off?'Non serve: con la riparazione attiva la soluzione resta in vista con qualunque seed.':''; };
+$('ripara').addEventListener('change',()=>{syncCerca();generate();});
+syncCerca();
+$('gen').addEventListener('click',()=>{
+  FILM=$('build').checked;
+  const rnd=()=>Math.floor(Math.random()*99999);
+  if(!$('cerca').checked||$('cerca').disabled){ $('seed').value=rnd(); generate(); return; }
+  /* Il labirinto non si puo' correggere a posteriori: spostare una quota per
+     scoprire un corridoio ne copre un altro. Si cambia seed e si riprova,
+     tenendo il migliore incontrato. Conta prima i corridoi della soluzione,
+     che sono quelli che rendono il labirinto irrisolvibile, e a parita' di
+     quelli il totale. */
+  /* Quello che conta e' che la soluzione sia percorribile: i vicoli ciechi
+     coperti sono un difetto estetico, la soluzione interrotta no. Quindi
+     appena ne esce una libera si smette di rischiare, e si spendono solo
+     poche prove in piu' per ripulire i vicoli. Prima la condizione d'arresto
+     voleva zero su entrambi i fronti: su un labirinto grande i vicoli a zero
+     non capitano mai, quindi bruciava tutte e quaranta le prove anche quando
+     al terzo tentativo la soluzione era gia' a posto. */
+  /* Il budget in piu' non e' un numero fisso di prove ma si ferma quando
+     smette di rendere: una volta libera la soluzione si continua solo finche'
+     i vicoli calano, e si molla dopo un po' di prove senza progressi. Cosi'
+     dove ripulire e' possibile ci si arriva, e dove non lo e' non si insiste. */
+  const BUDGET=40, STALLI=10;
+  let best=null, fermi=0, fatte=0;
+  for(let t=0;t<BUDGET;t++){
+    fatte=t+1;
+    const sd=rnd(); $('seed').value=sd; generate(true);
+    const v={sol:VIS?VIS.sol:0, tot:VIS?VIS.tot:0};
+    // la soluzione e' il criterio primo: un seed con la soluzione libera non
+    // viene mai scartato per uno che ha meno vicoli ma la soluzione rotta
+    const meglio = !best || v.sol<best.sol || (v.sol===best.sol && v.tot<best.tot);
+    if(meglio) best={sd,...v,t:t+1};
+    if(best.sol===0 && best.tot===0) break;
+    if(best.sol===0){ fermi = meglio ? 0 : fermi+1; if(fermi>=STALLI) break; }
+  }
+  $('seed').value=best.sd; generate();
+  if(best.sol>0){
+    hud.textContent+=` \u00b7 nessun seed con la soluzione libera in ${fatte} prove:`
+      +` metti Nascosti su "Scopri la soluzione", oppure scendi con Alt. livello a ${altSicura()} o meno`;
+  } else if(best.tot>0){
+    hud.textContent+=` \u00b7 soluzione libera al tentativo ${best.t} di ${fatte}`;
+  } else {
+    hud.textContent+=` \u00b7 pulito al tentativo ${best.t}`;
+  }
+});
+$('ver').textContent='v'+VER;
+$('round').disabled = $('prot').disabled = +$('tilt').value<90;
+ptTesto();
+document.title='Stairmaster v'+VER+' \u2014 labirinti isometrici';
+/* Isometria vera a 35 gradi e dimetria 2:1 a 30: la pendenza degli assi del
+   terreno sullo schermo e' il seno dell'inclinazione, quindi 35 da' 0,577 che
+   e' la tangente di 30 gradi, e 30 da' esattamente 0,5, cioe' un pixel di
+   discesa ogni due di avanzamento. */
+const vaiCamera=g=>{ const e=$('tilt'); e.value=String(g);
+  e.dispatchEvent(new Event('input',{bubbles:true}));
+  e.dispatchEvent(new Event('change',{bubbles:true})); };
+$('iso1').addEventListener('click',()=>vaiCamera(35));
+$('iso2').addEventListener('click',()=>vaiCamera(30));
+$('fit').addEventListener('click',fitView);
+
+$('png').addEventListener('click',()=>exportPNG({bg:true},'stairmaster.png'));
+$('svg').addEventListener('click',exportSVG);
+$('pngt').addEventListener('click',()=>exportPNG({bg:false},'stairmaster-trasp.png'));
+$('pngs').addEventListener('click',()=>exportPNG({bg:false,solOnly:true},'stairmaster-soluzione.png'));
+$('pngb').addEventListener('click',()=>exportPNG({bg:false,brOnly:true},'stairmaster-rami.png'));
+$('pngf').addEventListener('click',()=>exportPNG({bg:false,floorOnly:true},'stairmaster-camminabile.png'));
+$('pngter').addEventListener('click',()=>exportPNG({bg:true,terrOnly:true},'stairmaster-grana.png'));
+
+/* ---------- maschera: interfaccia ---------- */
+function drawMaskPreview(){
+  const cv=$('mprev'), n=+cols.value, m=+rows.value;
+  const row=document.getElementById('mprevrow');
+  if(!MASK || MASK.length!==n*m){ if(row) row.style.display='none'; return; }
+  if(row) row.style.display='grid';
+  const lc=largestComponent(MASK,n,m), keep=lc.mask;
+  // con la sagoma dritta l'anteprima va mostrata in coordinate schermo,
+  // altrimenti apparirebbe ruotata rispetto a quello che si vede nel labirinto
+  const upr=$('upr').checked;
+  const W=upr?(n+m):n, H=upr?(n+m):m;
+  cv.width=W; cv.height=H; cv.style.display='block';
+  cv.style.height=Math.round(74*H/W)+'px';
+  const cx=cv.getContext('2d'), im=cx.createImageData(W,H);
+  for(let q=0;q<W*H;q++){ im.data[q*4]=26; im.data[q*4+1]=28; im.data[q*4+2]=31; im.data[q*4+3]=255; }
+  const put=(q,c)=>{ im.data[q*4]=c[0]; im.data[q*4+1]=c[1]; im.data[q*4+2]=c[2]; };
+  for(let j=0;j<m;j++)for(let i=0;i<n;i++){
+    const k=j*n+i, on=keep&&keep[k], iso=MASK[k]&&!on;
+    if(!on&&!iso) continue;
+    const c=on?[127,176,105]:[190,70,70];
+    if(upr){ const u=i-j+m, v=i+j;
+      if(u>=0&&u<W&&v>=0&&v<H) put(v*W+u,c); }
+    else put(k,c);
+  }
+  cx.putImageData(im,0,0);
+}
+function loadMaskImage(src){
+  const n=+cols.value, m=+rows.value;
+  const img=new Image();
+  img.onload=()=>{ MASK=maskFromImage(img,n,m,$('upr').checked); MASKSRC=src;
+    drawMaskPreview(); rifaiVista(); generate(); };
+  img.onerror=()=>{ hud.textContent='Immagine non leggibile'; };
+  img.src=src;
+}
+$('mload').addEventListener('click',()=>$('mfile').click());
+$('mfile').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const rd=new FileReader();
+  rd.onload=()=>loadMaskImage(rd.result);
+  rd.readAsDataURL(f); e.target.value='';
+});
+$('upr').addEventListener('change',()=>{ if(MASKSRC) loadMaskImage(MASKSRC); });
+$('mclear').addEventListener('click',()=>{
+  MASK=null; MASKSRC=null; { const r=$('mprevrow'); if(r) r.style.display='none'; } rifaiVista(); generate();
+});
+
+/* ---------- parametri su file ---------- */
+/* Gli elenchi si ricavano dal pannello invece di essere scritti a mano: un
+   comando aggiunto in futuro viene salvato e ricaricato da solo, e un file
+   vecchio che non lo contiene semplicemente lascia il valore di partenza. */
+function campiPannello(){
+  const val=[], chk=[];
+  document.querySelectorAll('#ctrl input, #ctrl select').forEach(el=>{
+    if(!el.id || el.type==='file' || el.classList.contains('num')) return;
+    (el.type==='checkbox' ? chk : val).push(el.id);
+  });
+  return {val,chk};
+}
+function collectParams(){
+  const {val,chk}=campiPannello();
+  const o={formato:'stairmaster', v:VER};
+  val.forEach(id=>o[id]=$(id).value);
+  chk.forEach(id=>o[id]=$(id).checked);
+  if(MASKSRC) o.mask=MASKSRC;
+  o.punti={S:PT.S,E:PT.E,W:PT.W};      // coordinate di nodo, non di schermo
+  o.abbassati=ABB;
+  return o;
+}
+function applyParams(o){
+  if(!o || typeof o!=='object') throw new Error('file non valido');
+  const {val,chk}=campiPannello();
+  /* Fino alla v35 la tortuosita' era una tendina con valori fra 0 e 1. Ora e'
+     un cursore 0-100 con la curva inversa: un file vecchio si riconosce dal
+     valore minore o uguale a 1 e si converte, altrimenti finirebbe tutto
+     schiacciato sul minimo. */
+  if(o.algo!==undefined && +o.algo<=1) o={...o, algo:Math.round(Math.pow(+o.algo,2.5)*100)};
+  let letti=0, ignorati=0;
+  val.forEach(id=>{ if(o[id]!==undefined){ $(id).value=String(o[id]); letti++; } });
+  chk.forEach(id=>{ if(o[id]!==undefined){ $(id).checked=!!o[id]; letti++; } });
+  if(o.punti && typeof o.punti==='object'){
+    PT={S:o.punti.S||null, E:o.punti.E||null, W:Array.isArray(o.punti.W)?o.punti.W.slice(0,3):[]};
+    letti++;
+  } else PT={S:null,E:null,W:[]};
+  PTC={S:null,E:null,W:[]};
+  ABB=Array.isArray(o.abbassati)?o.abbassati.filter(v=>Array.isArray(v)&&v.length>=5):[];
+  MODO=null;
+  for(const k in o) if(!['formato','v','mask','punti','abbassati'].includes(k) && !val.includes(k) && !chk.includes(k)) ignorati++;
+  if(ignorati) console.info('parametri non riconosciuti, ignorati:', ignorati);
+  Object.values(updaters).forEach(f=>f());   // riallinea le etichette
+  syncCerca();
+  ptTesto();
+  rifaiVista();                              // riadatta la vista
+  if(o.mask){ loadMaskImage(o.mask); return; }   // loadMaskImage rigenera da se'
+  MASK=null; MASKSRC=null; { const r=$('mprevrow'); if(r) r.style.display='none'; }
+  generate();
+}
+$('save').addEventListener('click',()=>{
+  const j=JSON.stringify(collectParams(),null,1);
+  dl(new Blob([j],{type:'application/json'}), 'stairmaster-'+$('seed').value+'.json');
+});
+$('load').addEventListener('click',()=>$('file').click());
+$('file').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const rd=new FileReader();
+  rd.onload=()=>{ try{ applyParams(JSON.parse(rd.result)); }
+    catch(err){ hud.textContent='File non leggibile: '+err.message; } };
+  rd.readAsText(f);
+  e.target.value='';
+});
+
+/* ---------- piazzamento dei punti ---------- */
+function ptTesto(){
+  const f=p=>p?`${p[0]},${p[1]}`:'auto';
+  const n=PT.W.length;
+  const S=PTC.S||PT.S, E=PTC.E||PT.E;
+  let t=`partenza ${f(S)} \u00b7 arrivo ${f(E)} \u00b7 tappe ${n}`;
+  if(ABB.length) t+=` \u00b7 abbassati ${ABB.length} (${ABB.reduce((a,v)=>a+v[4],0)} livelli)`;
+  if(MODO) t+=' \u00b7 clicca una cella';
+  $('ptInfo').textContent=t;
+  for(const [id,k] of [['ptS','S'],['ptE','E'],['ptW','W'],['abbB','B']])
+    $(id).classList.toggle('mira', MODO===k);
+  stage.classList.toggle('punta', !!MODO);
+  // i cursori servono solo dove il punto non e' stato piazzato a mano
+  $('ein').disabled=!!PT.S; $('eout').disabled=!!PT.E;
+}
+function modo(k){ MODO = MODO===k ? null : k; ptTesto(); }
+$('ptS').addEventListener('click',()=>modo('S'));
+$('ptE').addEventListener('click',()=>modo('E'));
+$('ptW').addEventListener('click',()=>modo('W'));
+$('abbB').addEventListener('click',()=>modo('B'));
+$('abbC').addEventListener('click',()=>{ if(!ABB.length){MODO=null;ptTesto();return;}
+  ABB=[]; MODO=null; generate(); ptTesto(); });
+$('ptClr').addEventListener('click',()=>{ PT.W=[]; PTC.W=[]; MODO=null; generate(); ptTesto(); });
+$('ptAuto').addEventListener('click',()=>{ PT.S=PT.E=PTC.S=PTC.E=null; MODO=null; generate(); ptTesto(); });
+
+/* Un clic conta come piazzamento solo se non era un trascinamento: il pan usa
+   lo stesso tasto, e senza questo controllo ogni spostamento della vista
+   sposterebbe anche il punto. */
+stage.addEventListener('click',e=>{
+  if(!MODO || mosso) return;
+  const r=stage.getBoundingClientRect();
+  const X=(e.clientX-r.left-view.x)/view.k, Y=(e.clientY-r.top-view.y)/view.k;
+  if(MODO==='B'){
+    const q=bloccoAlPunto(X,Y);
+    if(!q){ hud.textContent='Nessun blocco sotto il puntatore'; return; }
+    const [gx,gy]=q, [nn,mm]=quiOra();
+    const t=ABB.find(v=>v[0]===gx&&v[1]===gy&&v[2]===nn&&v[3]===mm);
+    if(t) t[4]++; else ABB.push([gx,gy,nn,mm,1]);
+    /* Si resta in modalita': di solito i blocchi da abbassare sono piu' di uno
+       e sono vicini, e tornare al pulsante ogni volta e' tempo perso. Si esce
+       ripremendo il pulsante o con Esc. Nota che dopo un abbassamento sotto il
+       puntatore puo' esserci un blocco diverso: si abbassa quello che si vede. */
+    /* Il blocco si accende prima di rigenerare, e si lascia al browser il
+       tempo di dipingere: su una griglia grande il calcolo blocca tutto per
+       qualche secondo, e senza questo il clic sembrerebbe non aver fatto
+       niente. Due giri di frame perche' il primo serve solo a programmare il
+       disegno, il secondo a mostrarlo. */
+    segnaAbbassati([gx,gy]);
+    hud.textContent=`Abbasso il blocco ${gx},${gy}\u2026`;
+    stage.style.cursor='progress';
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      stage.style.cursor=''; generate(); ptTesto(); }));
+    return;
+  }
+  const p=cellaAlPunto(X,Y);
+  if(!p){ hud.textContent='Fuori dal labirinto'; return; }
+  const q=[p[0],p[1],...quiOra()];
+  if(MODO==='S') PT.S=q;
+  else if(MODO==='E') PT.E=q;
+  else { if(PT.W.length>=3) PT.W.shift(); PT.W.push(q); }
+  MODO=null; generate(); ptTesto();
+});
+
+/* pan / zoom */
+let drag=null, mosso=false;
+stage.addEventListener('mousedown',e=>{drag={x:e.clientX-view.x,y:e.clientY-view.y};mosso=false;stage.classList.add('drag');});
+addEventListener('mousemove',e=>{if(!drag)return;mosso=true;terrPausa();view.x=e.clientX-drag.x;view.y=e.clientY-drag.y;applyView();});
+addEventListener('mouseup',()=>{ if(drag&&mosso) segnaAncora(); drag=null;stage.classList.remove('drag');});
+stage.addEventListener('wheel',e=>{e.preventDefault();terrPausa();
+  const r=stage.getBoundingClientRect(), mx=e.clientX-r.left, my=e.clientY-r.top;
+  const f=e.deltaY<0?1.12:1/1.12;
+  view.x=mx-(mx-view.x)*f; view.y=my-(my-view.y)*f; view.k*=f; baseK=view.k; segnaAncora(); applyView();},{passive:false});
+$('play').addEventListener('click',()=>{
+  /* Se le bande ci sono gia' si ripete senza ricalcolare: sul disegno grande
+     fa la differenza fra partire subito e aspettare qualche secondo. */
+  const g=stage.querySelector('#bande');
+  if(g && filmBande && filmBande.liste.length){
+    fermaFilm(false);
+    g.innerHTML=''; g.dataset.i=0;
+    const c=stage.querySelector('#coda'); if(c) c.setAttribute('visibility','hidden');
+    avviaFilm(); return;
+  }
+  FILM=true; draw(true);
+});
+addEventListener('keydown',e=>{ if(e.key==='Escape'){ if(filmRaf) fermaFilm(true); else if(MODO){ MODO=null; ptTesto(); } } });
+addEventListener('resize',fitView);
+
+generate();
+</script>
+</body>
+</html>
